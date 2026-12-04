@@ -32,7 +32,7 @@ pub fn contains(lo: f32, hi: f32) -> bool {
 
 /// Whether a point is in the Nether rather than the overworld.
 pub fn is_nether(p: Vec3) -> bool {
-    p.y > NETHER_BOTTOM - 100.0
+    p.y > NETHER_BOTTOM - 100.0 && !super::end::is_end(p)
 }
 
 /// The Nether's regions, each with its own floor, growths, haze and creatures.

@@ -3,11 +3,14 @@ mod blocks;
 mod deep;
 mod decor;
 mod fortress;
+mod end;
+mod end_city;
 mod generator;
 mod material;
 mod mesher;
 mod nether;
 mod store;
+mod stronghold;
 mod structures;
 mod textures;
 mod village;
@@ -31,7 +34,9 @@ use generator::TREE_HEIGHT;
 pub use generator::{BEDROCK_Y, Biome, TREE_REACH};
 pub use material::TerrainMaterial;
 pub use material::albedo;
+pub use end::{ARRIVAL, EGG_AT, EXIT_PORTAL, GATEWAY_PORTAL, PERCH, SURFACE as END_SURFACE, VOID_Y, is_end, pillars};
 pub use nether::{LAVA_Y, NETHER_BOTTOM, NetherBiome, is_nether, linked};
+pub use stronghold::Stronghold;
 pub use store::EditsSnapshot;
 use store::{ChunkBlocks, ChunkKey, MeshJob, VoxelStore, block_in, chunk_of};
 pub use ancient_city::City;
@@ -47,8 +52,8 @@ const ROOT_LEVEL: u8 = 4;
 /// (full-detail blocks with collision) only reaches a couple of dozen metres.
 const SPLIT_DISTANCE: f32 = 1.1;
 const SPLIT_TO_FINEST: f32 = 0.75;
-/// Root chunk rows: the world spans -256 m to 256 m, and the Nether lies in row 9.
-const ROOT_ROWS: [i32; 3] = [-1, 0, 9];
+/// Root chunk rows: the world spans -256 m to 256 m, the Nether lies in row 9 and the End in row 11.
+const ROOT_ROWS: [i32; 4] = [-1, 0, 9, 11];
 /// The Nether's haze hides anything further than this.
 pub const NETHER_VIEW: f32 = 112.0;
 /// Chunks sealed under the surface only matter to someone in a cave nearby.
@@ -226,6 +231,21 @@ impl Terrain {
     /// Nether fortresses that may reach into the area between `lo` and `hi`.
     pub fn fortresses_near(&self, lo: Vec2, hi: Vec2) -> Vec<std::sync::Arc<Fortress>> {
         self.store.generator().nether.fortresses_near(lo, hi)
+    }
+
+    /// The End's islands and cities.
+    pub fn end(&self) -> &end::End {
+        &self.store.generator().end
+    }
+
+    /// The stronghold nearest to a point, however far.
+    pub fn nearest_stronghold(&self, p: Vec2) -> std::sync::Arc<Stronghold> {
+        self.store.generator().nearest_stronghold(p)
+    }
+
+    /// Strongholds that may reach into the area between `lo` and `hi`.
+    pub fn strongholds_near(&self, lo: Vec2, hi: Vec2) -> Vec<std::sync::Arc<Stronghold>> {
+        self.store.generator().strongholds_near(lo, hi)
     }
 
     /// Villages that may reach into the area between `lo` and `hi`.
@@ -505,6 +525,11 @@ impl Terrain {
         }
         let (ground_lo, ground_hi) = self.bounds(key);
         let in_nether = nether::contains(origin.y, origin.y + size);
+        // The End is mostly void: skip boxes with no island in them.
+        if end::contains(origin.y, origin.y + size) && !end::occupied(origin, origin + size) {
+            return;
+        }
+        let in_nether = in_nether || end::contains(origin.y, origin.y + size);
         let above = origin.y > ground_hi + TREE_HEIGHT && !in_nether;
         let buried = origin.y + size < ground_lo - 2.0 && !in_nether;
         if (above || (buried && distance > view.1)) && !self.has_edits_inside(key) {
@@ -760,7 +785,8 @@ fn stream_water(
     let terrain = &mut *terrain;
     let center = anchor.translation.xz();
     let lava = is_nether(anchor.translation);
-    let radius = view_from(anchor.translation, view.0);
+    // No sea or lava in the End.
+    let radius = if is_end(anchor.translation) { -2.0 * water::TILE } else { view_from(anchor.translation, view.0) };
     let tile_center = |tile: IVec2| tile.as_vec2() * water::TILE + water::TILE / 2.0;
     terrain.water.retain(|(tile, hot), entity| {
         let keep = *hot == lava && tile_center(*tile).distance(center) < radius + water::TILE;

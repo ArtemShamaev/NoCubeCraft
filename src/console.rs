@@ -12,7 +12,7 @@ use crate::{
     player::Player,
     sky::TimeOfDay,
     survival::{MAX_HEALTH, MAX_HUNGER, Vitals},
-    terrain::Terrain,
+    terrain::{ARRIVAL, Terrain},
     ui::{self, TextField},
     worlds::CurrentWorld,
 };
@@ -152,7 +152,8 @@ fn run(In(line): In<String>, mut world: World) {
 
 const HELP: &str = "help · gamemode creative|survival · give <предмет> [кол-во] · items
 time set day|night|noon|midnight|0..1 · tp <x> <y> <z> · tp spawn
-heal · feed · kill · clear · seed · summon <моб> · locate [village|fortress|ancient_city]";
+heal · feed · kill · clear · seed · summon <моб> · locate [village|fortress|ancient_city|stronghold]
+tp end · tp stronghold";
 
 fn execute(line: &str, w: &mut World) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
@@ -209,6 +210,11 @@ fn execute(line: &str, w: &mut World) -> String {
             w.time_of_day.0 = t;
             format!("Время: {t:.2}")
         }
+        ["tp", "end" | "край"] => teleport(w, ARRIVAL + Vec3::Y * 0.5),
+        ["tp", "stronghold" | "крепость"] => {
+            let s = w.terrain.nearest_stronghold(w.player.1.translation.xz());
+            teleport(w, s.portal + Vec3::new(0.0, 0.3, 5.0))
+        }
         ["tp", "spawn"] => {
             let spawn = w.player.0.spawn;
             teleport(w, spawn)
@@ -241,6 +247,11 @@ fn execute(line: &str, w: &mut World) -> String {
         ["clear"] => {
             *w.inventory = Inventory::default();
             "Инвентарь очищен".into()
+        }
+        ["locate" | "найти", "stronghold" | "твердыня"] => {
+            let at = w.player.1.translation;
+            let p = w.terrain.nearest_stronghold(at.xz()).portal;
+            format!("Крепость: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y, p.z, p.xz().distance(at.xz()))
         }
         ["locate" | "найти", "village" | "деревня"] => {
             let at = w.player.1.translation;

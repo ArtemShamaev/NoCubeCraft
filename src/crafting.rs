@@ -74,9 +74,12 @@ const BASICS: [Recipe; 22] = [
 /// Seven iron ingots around a furnace: a nozzle, a tank and the fire to burn it.
 const FLIGHT: [Recipe; 1] = [shaped(JetBooster, 1, &["III", "IFI", "I I"], &[('I', IronIngot), ('F', Furnace)])];
 
+/// The way to the End.
+const END: [Recipe; 1] = [shapeless(EyeOfEnder, 1, &[EnderPearl, BlazePowder])];
+
 /// Every crafting recipe, in recipe-book order.
 pub fn recipes() -> impl Iterator<Item = &'static Recipe> {
-    BASICS.iter().chain(FLIGHT.iter()).chain(&WOOD_TOOLS).chain(&STONE_TOOLS).chain(&IRON_TOOLS).chain(&DIAMOND_TOOLS)
+    BASICS.iter().chain(&FLIGHT).chain(&END).chain(&WOOD_TOOLS).chain(&STONE_TOOLS).chain(&IRON_TOOLS).chain(&DIAMOND_TOOLS)
 }
 
 impl Recipe {

@@ -12,9 +12,11 @@ use crate::{
     explosions::Explode,
     hud::Toast,
     items::{Inventory, Item},
+    items::PropKind,
     mobs::Mob,
     net::AvatarOf,
     player::{self, Player, PlayerCamera},
+    props::{Break, Prop},
     sculk::Vibration,
     sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
@@ -206,13 +208,15 @@ fn fly(
     (creative, mut vitals, mut inventory): (Res<Creative>, ResMut<Vitals>, ResMut<Inventory>),
     mut arrows: Query<(Entity, &mut Arrow, &mut Transform)>,
     mut mobs: Query<(&mut Mob, &mut Body, &Transform), (Without<Player>, Without<Arrow>)>,
+    props: Query<&Prop>,
     player: Single<(&Transform, Option<&mut Body>), (With<Player>, Without<Mob>, Without<Arrow>)>,
     guests: Query<(&Transform, &AvatarOf), (Without<Player>, Without<Mob>, Without<Arrow>)>,
-    (mut sounds, mut hurts, mut explode, mut vibrations): (
+    (mut sounds, mut hurts, mut explode, mut vibrations, mut breaks): (
         MessageWriter<PlaySound>,
         MessageWriter<ToClients<Hurt>>,
         MessageWriter<Explode>,
         MessageWriter<Vibration>,
+        MessageWriter<Break>,
     ),
 ) {
     let dt = time.delta_secs();
@@ -253,7 +257,16 @@ fn fly(
             let creature =
                 spatial_query.cast_ray_predicate(from, dir, length, true, &SpatialQueryFilter::default(), &|e| {
                     mobs.get(e).is_ok_and(|(m, ..)| m.alive() && !m.tame)
+                        || props.get(e).is_ok_and(|p| p.0 == PropKind::EndCrystal)
                 });
+            // An end crystal hit by an arrow blows up.
+            if let Some(hit) = creature.filter(|h| h.distance < wall)
+                && props.contains(hit.entity)
+            {
+                breaks.write(Break(hit.entity));
+                commands.entity(entity).despawn();
+                continue;
+            }
             if let Some(hit) = creature.filter(|h| h.distance < wall)
                 && let Ok((mut mob, mut body, mob_transform)) = mobs.get_mut(hit.entity)
             {

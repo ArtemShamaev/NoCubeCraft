@@ -13,8 +13,11 @@ mod crafting;
 mod credits;
 #[cfg(debug_assertions)]
 mod devtools;
+mod dragon;
 mod drops;
 mod effects;
+mod end;
+mod ender;
 mod embedded;
 mod explosions;
 mod falling;
@@ -151,6 +154,9 @@ fn main() {
             city::CityPlugin,
             sculk::SculkPlugin,
             warden::WardenPlugin,
+            end::EndPlugin,
+            ender::EnderPlugin,
+            dragon::DragonPlugin,
         ));
     #[cfg(debug_assertions)]
     app.add_plugins(devtools::DevtoolsPlugin);

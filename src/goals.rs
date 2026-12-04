@@ -1,4 +1,4 @@
-//! Hints along the way, one goal at a time, from the first log to the Nether.
+//! Hints along the way, one goal at a time, from the first log to the Ender dragon.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -6,13 +6,14 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppState,
     containers::OpenContainer,
+    end::{EndPortal, PortalKind},
     hud::Toast,
     items::{Inventory, Item},
     player::Player,
     portals::Portal,
     save::LoadWorld,
     sound::{PlaySound, Sfx},
-    terrain::is_nether,
+    terrain::{Terrain, is_end, is_nether},
 };
 
 pub struct GoalsPlugin;
@@ -37,6 +38,12 @@ struct Facts<'a> {
     /// Working at a crafting table (any, even a village's).
     table: bool,
     portal: bool,
+    /// Inside the walls of a stronghold.
+    stronghold: bool,
+    /// An End portal stands open.
+    end_portal: bool,
+    /// The way back from the End is open: the dragon is dead.
+    dragon_dead: bool,
 }
 
 impl Facts<'_> {
@@ -59,7 +66,7 @@ struct Goal {
     done: fn(&Facts) -> bool,
 }
 
-const GOALS: [Goal; 10] = [
+const GOALS: [Goal; 17] = [
     Goal {
         text: "Добудьте бревно", done: |f| f.has(&[Item::Wood, Item::Planks, Item::CraftingTable]) || f.table
     },
@@ -84,6 +91,27 @@ const GOALS: [Goal; 10] = [
     Goal { text: "Пройдите через портал в Незер", done: |f| is_nether(f.position) },
     Goal {
         text: "Добудьте светокамень с потолка Незера", done: |f| f.has(&[Item::Glowstone])
+    },
+    Goal {
+        text: "Добудьте огненный порошок: убейте блейза, стержень разотрите в верстаке",
+        done: |f| f.has(&[Item::BlazePowder, Item::EyeOfEnder]),
+    },
+    Goal {
+        text: "Добудьте жемчуг Края: он выпадает из эндермена, чаще всего их видно ночью",
+        done: |f| f.has(&[Item::EnderPearl, Item::EyeOfEnder]),
+    },
+    Goal { text: "Сделайте око Края: жемчуг и огненный порошок", done: |f| f.has(&[Item::EyeOfEnder]) },
+    Goal {
+        text: "Найдите крепость: бросайте око правой кнопкой, оно летит к ней (команда locate stronghold)",
+        done: |f| f.stronghold || f.end_portal || is_end(f.position),
+    },
+    Goal {
+        text: "Вставьте по оку в двенадцать рамок портала",
+        done: |f| f.end_portal || is_end(f.position),
+    },
+    Goal { text: "Шагните в портал и попадите в Край", done: |f| is_end(f.position) },
+    Goal {
+        text: "Разрушьте кристаллы на башнях и победите дракона Края", done: |f| f.dragon_dead
     },
 ];
 
@@ -112,12 +140,21 @@ fn advance(
     player: Single<&Transform, With<Player>>,
     open: Res<OpenContainer>,
     portals: Query<(), With<Portal>>,
+    end_portals: Query<&EndPortal>,
+    terrain: Res<Terrain>,
 ) {
     let facts = Facts {
         inventory: &inventory,
         position: player.translation,
         table: *open == OpenContainer::Workbench,
         portal: !portals.is_empty(),
+        stronghold: player.translation.y < 20.0
+            && terrain.strongholds_near(player.translation.xz(), player.translation.xz()).iter().any(|s| {
+                let p = player.translation.floor().as_ivec3();
+                p.cmpge(s.bounds.0).all() && p.cmplt(s.bounds.1).all()
+            }),
+        end_portal: end_portals.iter().any(|p| p.kind == PortalKind::Stronghold),
+        dragon_dead: end_portals.iter().any(|p| p.kind == PortalKind::Exit),
     };
     while let Some(goal) = GOALS.get(goals.stage).filter(|g| (g.done)(&facts)) {
         goals.stage += 1;

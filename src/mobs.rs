@@ -27,7 +27,7 @@ use crate::{
     sky::TimeOfDay,
     sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
-    terrain::{Biome, CELL, DEEP_DARK_Y, LAVA_Y, Material, NetherBiome, SEA_LEVEL, Terrain, is_nether},
+    terrain::{Biome, CELL, DEEP_DARK_Y, LAVA_Y, Material, NetherBiome, SEA_LEVEL, Terrain, is_end, is_nether},
     villagers::Villager,
 };
 
@@ -491,15 +491,15 @@ impl MobKind {
                 model: "",
                 clips: [0; 6],
                 scale: 1.0,
-                neutral: false,
+                neutral: true,
                 flying: false,
                 fireproof: false,
                 tint: None,
             },
             MobKind::EnderDragon => &Species {
                 health: 200.0,
-                radius: 2.5,
-                height: 2.5,
+                radius: 1.0,
+                height: 2.4,
                 walk: 2.0,
                 run: 5.0,
                 damage: 10.0,
@@ -567,7 +567,7 @@ pub struct Mob {
 }
 
 impl Mob {
-    fn new(kind: MobKind) -> Self {
+    pub fn new(kind: MobKind) -> Self {
         Self {
             kind,
             health: kind.species().health,
@@ -775,10 +775,10 @@ struct Animated {
 
 /// The parent of a shape-built creature's parts.
 #[derive(Component)]
-pub(crate) struct Shaped(Entity);
+pub struct Shaped(pub Entity);
 
 /// A creature that thinks: only where the world is owned. Its looks come from [`dress_mob`].
-fn spawn_mob(commands: &mut Commands, mob: Mob, at: Vec3, yaw: f32) {
+pub fn spawn_mob(commands: &mut Commands, mob: Mob, at: Vec3, yaw: f32) {
     let species = mob.kind.species();
     let mut body = Body::new(species.radius, species.height);
     body.flying = species.flying;
@@ -991,13 +991,14 @@ fn spawn_mobs(
     let around: Vec<Vec3> = guests.iter().map(|t| t.translation).chain([player.translation]).collect();
     let center = around[(rand01(seed ^ 0x7f4a) * around.len() as f32) as usize % around.len()];
     let nether = is_nether(center);
+    let end = is_end(center);
     // Deep in caves it's always night.
-    let cave = !nether && center.y < terrain.surface_height(center.x, center.z) - CAVE_DEPTH;
+    let cave = !nether && !end && center.y < terrain.surface_height(center.x, center.z) - CAVE_DEPTH;
     // Nothing wanders the deep dark but the Warden.
     if cave && center.y < DEEP_DARK_Y {
         return;
     }
-    let night = time_of_day.is_night() || nether || cave;
+    let night = time_of_day.is_night() || nether || end || cave;
     let (timer, period, max) = if night {
         (&mut *monster_timer, MONSTER_SPAWN_SECS, MAX_MONSTERS)
     } else {
@@ -1017,10 +1018,11 @@ fn spawn_mobs(
     let pick = |kinds: &[MobKind]| kinds.get((rand01(seed ^ 0x3c6e) * kinds.len() as f32) as usize).copied();
     use MobKind::*;
     let kind = match (night, terrain.biome(xz.x, xz.z)) {
+        _ if end => pick(&[Enderman]),
         _ if nether => pick(match terrain.nether_biome(xz.x, xz.z) {
             NetherBiome::Wastes => &[Pigman, Pigman, Ghast],
             NetherBiome::CrimsonForest => &[Pigman, Pigman, Pigman],
-            NetherBiome::WarpedForest => &[],
+            NetherBiome::WarpedForest => &[Enderman],
             NetherBiome::SoulSandValley => &[Skeleton, Skeleton, Ghast],
             NetherBiome::BasaltDeltas => &[MagmaCube, MagmaCube, Ghast],
         }),
@@ -1031,6 +1033,8 @@ fn spawn_mobs(
         (false, Biome::Taiga | Biome::Snowy) => pick(&[Sheep]),
         (false, Biome::Desert) => None,
         (true, Biome::Taiga | Biome::Snowy) => pick(&[Wolf, Wolf, Zombie, Skeleton, Creeper]),
+        // Endermen are rare out in the open at night.
+        (true, _) if rand01(seed ^ 0xe7d) < 0.07 => Some(Enderman),
         (true, _) => pick(&[Zombie, Zombie, Spider, Skeleton, Creeper]),
     };
     let Some(kind) = kind else { return };
@@ -1044,7 +1048,7 @@ fn spawn_mobs(
         }
         at
     } else {
-        let underground = nether || cave;
+        let underground = nether || cave || end;
         let top = if underground { center.y + 8.0 } else { terrain.surface_height(xz.x, xz.z) + 20.0 };
         let reach = if underground { 16.0 } else { 60.0 };
         if !terrain.is_ready_around(xz.with_y(top - reach / 3.0)) {
@@ -1133,6 +1137,10 @@ fn think(
     let mut villager_bites = Vec::new();
 
     for (entity, mut mob, mut body, mut transform) in &mut mobs {
+        // The dragon flies by its own rules (see `dragon`).
+        if mob.kind == MobKind::EnderDragon {
+            continue;
+        }
         let here = transform.translation;
         let closest = |list: &[(Vec3, Prey)]| {
             list.iter().copied().min_by(|a, b| a.0.distance(here).total_cmp(&b.0.distance(here)))

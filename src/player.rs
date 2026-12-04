@@ -167,12 +167,12 @@ fn look(
     motion: Res<AccumulatedMouseMotion>,
     mode: Res<State<Mode>>,
     settings: Res<Settings>,
-    cursor: Single<&CursorOptions>,
+    cursor: Option<Single<&CursorOptions>>,
     mut player: Single<(&mut Player, &mut Transform), Without<PlayerCamera>>,
     mut camera: Single<&mut Transform, With<PlayerCamera>>,
 ) {
     let (player, transform) = &mut *player;
-    if *mode == Mode::Playing && cursor_grabbed(&cursor) {
+    if *mode == Mode::Playing && cursor.is_some_and(|cursor| cursor_grabbed(&cursor)) {
         let k = MOUSE_SENSITIVITY * settings.mouse_sensitivity;
         player.yaw -= motion.delta.x * k;
         player.pitch = (player.pitch - motion.delta.y * k).clamp(-FRAC_PI_2 + 0.01, FRAC_PI_2 - 0.01);

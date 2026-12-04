@@ -656,6 +656,20 @@ mod tests {
         let blocks = g.sample(house.at(Vec2::ZERO, -1.0).floor(), 0.25, 32, false);
         assert!(blocks.iter().any(|b| b.material == Material::Planks || b.material == Material::Sandstone));
     }
+
+    #[test]
+    fn seed_1337_has_villages_by_the_spawn_and_they_are_built() {
+        let g = Generator::new(1337);
+        let near = g.villages_near(Vec2::splat(-250.0), Vec2::splat(250.0));
+        assert!(!near.is_empty(), "no village near the origin");
+        let built = near.iter().any(|v| {
+            v.buildings.iter().filter(|b| b.kind.is_house()).any(|house| {
+                let blocks = g.sample(house.at(Vec2::ZERO, -1.0).floor(), 0.25, 32, false);
+                blocks.iter().any(|b| matches!(b.material, Material::Planks | Material::Sandstone))
+            })
+        });
+        assert!(built, "no house has planks in the sampled terrain");
+    }
 }
 #[cfg(test)]
 mod print_villages {

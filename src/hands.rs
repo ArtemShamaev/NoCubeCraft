@@ -84,6 +84,11 @@ fn show_item(
         return;
     };
     *visibility = Visibility::Inherited;
+    if item == Item::JetBooster {
+        commands.entity(entity).remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();
+        spawn_booster(&mut commands, entity, &server, &mut meshes, &mut materials);
+        return;
+    }
     // Tools are held as their 3D models (Kenney, CC0).
     if let Some(path) = tool_model(item) {
         let tier = item.tool().map_or(0, |t| t.tier);
@@ -145,6 +150,61 @@ fn show_item(
         })
         .clone();
     commands.entity(entity).insert((Mesh3d(mesh), MeshMaterial3d(material)));
+}
+
+const BOOSTER_MODEL: &str = "models/items/jet_booster.glb";
+
+/// The jet booster: its model if there is one, else a grey canister with a red nozzle.
+fn spawn_booster(
+    commands: &mut Commands,
+    hand: Entity,
+    server: &AssetServer,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    if crate::embedded::FILES.iter().any(|(path, _)| *path == BOOSTER_MODEL) {
+        commands.spawn((
+            WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(BOOSTER_MODEL))),
+            Transform::from_xyz(0.02, -0.1, 0.0),
+            ChildOf(hand),
+        ));
+        return;
+    }
+    let metal = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.62, 0.64, 0.68),
+        metallic: 0.7,
+        perceptual_roughness: 0.4,
+        ..default()
+    });
+    let red = materials.add(StandardMaterial { base_color: Color::srgb(0.8, 0.2, 0.15), ..default() });
+    let flame = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.65, 0.15),
+        emissive: LinearRgba::rgb(4.0, 2.0, 0.4),
+        ..default()
+    });
+    let parts = [
+        (meshes.add(Cylinder::new(0.05, 0.28)), metal, Transform::from_xyz(0.0, 0.0, 0.0)),
+        // The nozzle: a cone with its tip down.
+        (
+            meshes.add(Cone::new(0.05, 0.1)),
+            red,
+            Transform::from_xyz(0.0, -0.19, 0.0).with_rotation(Quat::from_rotation_x(std::f32::consts::PI)),
+        ),
+        (meshes.add(Sphere::new(0.02)), flame, Transform::from_xyz(0.0, -0.26, 0.0)),
+    ];
+    // Smaller than it is drawn, nozzle forward and down.
+    let pivot = commands
+        .spawn((
+            Transform::from_xyz(0.0, -0.02, 0.0)
+                .with_rotation(Quat::from_rotation_x(-1.0))
+                .with_scale(Vec3::splat(0.6)),
+            Visibility::default(),
+            ChildOf(hand),
+        ))
+        .id();
+    for (mesh, material, transform) in parts {
+        commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), transform, ChildOf(pivot)));
+    }
 }
 
 /// The model for a tool: plain for wood and stone, the upgraded look for iron and diamond.

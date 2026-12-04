@@ -11,7 +11,9 @@ use bevy::{
 use crate::{
     AppState, Creative, Mode,
     body::{Body, MoveBodies},
+    flight,
     hud::Toast,
+    items::Inventory,
     save::LoadWorld,
     settings::Settings,
     survival::{SPRINT_HUNGER, Vitals},
@@ -184,12 +186,12 @@ fn steer(
     keys: Res<ButtonInput<KeyCode>>,
     mode: Res<State<Mode>>,
     creative: Res<Creative>,
-    vitals: Option<Res<Vitals>>,
-    player: Single<(&mut Body, &Transform), With<Player>>,
+    (vitals, inventory): (Option<Res<Vitals>>, Res<Inventory>),
+    player: Single<(&mut Body, &Transform, &Player)>,
     mut last_jump: Local<f32>,
     (mut last_forward, mut sprinting): (Local<f32>, Local<bool>),
 ) {
-    let (mut body, transform) = player.into_inner();
+    let (mut body, transform, player) = player.into_inner();
     if !creative.0 {
         body.flying = false;
     }
@@ -199,7 +201,12 @@ fn steer(
         body.descend = false;
         return;
     }
-    if creative.0 && keys.just_pressed(KeyCode::Space) {
+    // Jumping again in a fall opens the wings.
+    let falling = body.ground_normal.is_none() && !body.in_water && !body.flying && body.velocity.y < 0.0;
+    if keys.just_pressed(KeyCode::Space) && falling && !body.gliding && flight::can_glide(&inventory) {
+        body.gliding = true;
+        *last_jump = 0.0;
+    } else if creative.0 && keys.just_pressed(KeyCode::Space) && !body.gliding {
         let now = time.elapsed_secs();
         if now - *last_jump < DOUBLE_TAP_SECS {
             body.flying = !body.flying;
@@ -208,6 +215,15 @@ fn steer(
         } else {
             *last_jump = now;
         }
+    }
+    if body.gliding {
+        body.glide_dir = flight::view_dir(player.yaw, player.pitch);
+        body.wish = Vec3::ZERO;
+        body.jump = false;
+        body.descend = false;
+        body.sneak = false;
+        body.sprint = false;
+        return;
     }
     let axis = |pos: KeyCode, neg: KeyCode| keys.pressed(pos) as i32 as f32 - keys.pressed(neg) as i32 as f32;
     let input = Vec3::new(axis(KeyCode::KeyD, KeyCode::KeyA), 0.0, axis(KeyCode::KeyS, KeyCode::KeyW));

@@ -7,6 +7,9 @@
 //!
 //! `NOCUBECRAFT_PORTAL=1` also builds a lit portal around the player, to go through it, and
 //! `NOCUBECRAFT_SUMMON="ghast creeper"` puts creatures in a row in front of them.
+//! `NOCUBECRAFT_GLIDE=1` puts elytra and a booster on the player and sets them gliding along the
+//! view (with `NOCUBECRAFT_BOOST=1` the booster burns too), and `NOCUBECRAFT_AVATAR="glide boost"`
+//! shows another player ahead, wearing elytra (`glide` spreads them, `boost` lights the flame).
 
 use bevy::{
     prelude::*,
@@ -16,7 +19,9 @@ use bevy::{
 use crate::{
     AppState, MenuPage,
     body::Body,
+    items::{Inventory, Item},
     mobs::{MobKind, Summon},
+    net::{Avatar, Look},
     player::Player,
     portals::{self, Light},
     sky::TimeOfDay,
@@ -60,6 +65,8 @@ fn place(
     mut terrain: ResMut<Terrain>,
     mut lights: MessageWriter<Light>,
     mut summons: MessageWriter<Summon>,
+    mut commands: Commands,
+    inventory: Option<ResMut<Inventory>>,
     mut done: Local<bool>,
 ) {
     let Ok((mut player, mut transform, mut body)) = player.single_mut() else { return };
@@ -87,6 +94,30 @@ fn place(
     for (i, kind) in names.split_whitespace().filter_map(MobKind::named).enumerate() {
         let at = transform.translation + ahead * 4.0 + side * (i as f32 * 1.6 - 1.6);
         summons.write(Summon { kind, at, yaw: player.yaw + std::f32::consts::PI });
+    }
+    let view = crate::flight::view_dir(player.yaw, player.pitch);
+    if var("NOCUBECRAFT_GLIDE").is_some()
+        && let Some(mut inventory) = inventory
+    {
+        inventory.back = Some(crate::items::Stack::new(Item::Elytra, 1));
+        inventory.add(Item::JetBooster, 1);
+        body.flying = false;
+        body.gliding = true;
+        body.glide_dir = view;
+        body.velocity = view * 20.0;
+        if var("NOCUBECRAFT_BOOST").is_some() {
+            body.boost = 1e6;
+        }
+    }
+    if let Some(flags) = var("NOCUBECRAFT_AVATAR") {
+        let has = |name: &str| flags.split_whitespace().any(|f| f == name);
+        let look = Look { elytra: true, gliding: has("glide"), boosting: has("boost"), ..default() };
+        let at = transform.translation + view.with_y(0.0).normalize_or_zero() * 6.0;
+        commands.spawn((
+            DespawnOnExit(AppState::Game),
+            Avatar { name: "Тест".into(), token: 99, look },
+            Transform::from_translation(at).with_rotation(Quat::from_rotation_y(player.yaw + 0.6)),
+        ));
     }
     if var("NOCUBECRAFT_PORTAL").is_some() {
         let base =

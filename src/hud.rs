@@ -299,7 +299,7 @@ fn update_slots(
             }
         }
         if let Ok((mut node, mut visibility, mut color)) = nodes.get_mut(view.wear) {
-            let health = stack.and_then(|s| s.item.tool().map(|t| 1.0 - s.wear as f32 / t.durability as f32));
+            let health = stack.and_then(|s| s.item.durability().map(|d| 1.0 - s.wear as f32 / d as f32));
             match health {
                 Some(h) if h < 1.0 => {
                     node.width = px((SLOT_SIZE - 16.0) * h);

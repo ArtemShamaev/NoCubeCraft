@@ -25,6 +25,7 @@ use crate::{
     AppState, Mode,
     body::Body,
     falling::Removed,
+    flight::Flight,
     goals::Goals,
     hud::Toast,
     items::{Inventory, Item},
@@ -42,7 +43,7 @@ const DISCOVERY_PORT: u16 = PORT + 1;
 const PROBE: &[u8] = b"NOCUBECRAFT?";
 const ANSWER: &[u8] = b"NOCUBECRAFT!";
 /// Players with different versions of the game can't play together.
-const PROTOCOL: u64 = 4;
+const PROTOCOL: u64 = 5;
 const MAX_GUESTS: usize = 7;
 const POSE_SECS: f32 = 0.05;
 const TIME_SYNC_SECS: f32 = 2.0;
@@ -125,15 +126,23 @@ pub struct Look {
     pub asleep: bool,
     /// Dead and waiting to respawn: lying down, picking nothing up.
     pub dead: bool,
+    /// Wearing elytra.
+    pub elytra: bool,
+    pub gliding: bool,
+    /// A jet booster's flame is burning.
+    pub boosting: bool,
 }
 
 impl Look {
-    pub fn of(settings: &Settings, inventory: &Inventory, mode: Option<&State<Mode>>) -> Self {
+    pub fn of(settings: &Settings, inventory: &Inventory, mode: Option<&State<Mode>>, flight: &Flight) -> Self {
         Self {
             skin: settings.skin,
             held: inventory.selected().map(|s| s.item),
             asleep: mode.is_some_and(|m| **m == Mode::Sleeping),
             dead: mode.is_some_and(|m| **m == Mode::Dead),
+            elytra: inventory.back.is_some_and(|s| s.item == Item::Elytra),
+            gliding: flight.gliding,
+            boosting: flight.boosting,
         }
     }
 }
@@ -522,7 +531,7 @@ fn take_edits(mut edits: MessageReader<Edits>, mut terrain: ResMut<Terrain>) {
 fn send_pose(
     time: Res<Time<Real>>,
     player: Single<(&Player, &Transform)>,
-    (settings, inventory, mode): (Res<Settings>, Res<Inventory>, Option<Res<State<Mode>>>),
+    (settings, inventory, mode, flight): (Res<Settings>, Res<Inventory>, Option<Res<State<Mode>>>, Res<Flight>),
     mut poses: MessageWriter<Pose>,
     mut since: Local<f32>,
 ) {
@@ -532,7 +541,7 @@ fn send_pose(
     }
     *since = 0.0;
     let (player, transform) = *player;
-    let look = Look::of(&settings, &inventory, mode.as_deref());
+    let look = Look::of(&settings, &inventory, mode.as_deref(), &flight);
     poses.write(Pose { at: transform.translation, yaw: player.yaw, look });
 }
 
@@ -557,12 +566,12 @@ fn move_avatars(
 /// The host is seen by guests too.
 fn host_avatar(
     mut commands: Commands,
-    (settings, inventory, mode): (Res<Settings>, Res<Inventory>, Option<Res<State<Mode>>>),
+    (settings, inventory, mode, flight): (Res<Settings>, Res<Inventory>, Option<Res<State<Mode>>>, Res<Flight>),
     player: Single<(&Player, &Transform), Without<Avatar>>,
     mut avatars: Query<(&mut Avatar, &mut Transform)>,
 ) {
     let (player, at) = *player;
-    let look = Look::of(&settings, &inventory, mode.as_deref());
+    let look = Look::of(&settings, &inventory, mode.as_deref(), &flight);
     match avatars.iter_mut().find(|(a, _)| a.token == 0) {
         Some((mut avatar, mut transform)) => {
             transform.translation = at.translation;

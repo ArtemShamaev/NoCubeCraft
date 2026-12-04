@@ -537,6 +537,7 @@ struct Uses<'w> {
     ignite: MessageWriter<'w, Ignite>,
     explode: MessageWriter<'w, Explode>,
     breaks: MessageWriter<'w, Break>,
+    boost: MessageWriter<'w, crate::flight::UseBooster>,
 }
 
 /// Right button: build, place props, eat, sleep, open the furnace, trade, light portals.
@@ -666,6 +667,10 @@ fn secondary(
         }
 
         let Some(stack) = selected else { return };
+        if stack.item == Item::JetBooster {
+            uses.boost.write(crate::flight::UseBooster);
+            return;
+        }
         if stack.item == Item::Glue {
             // Glue smears over a whole block-sized region; on glued blocks it wipes off.
             let Target::Block { cell, .. } = aim.0 else { return };

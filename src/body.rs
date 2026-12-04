@@ -1,10 +1,12 @@
 //! Kinematic capsules that walk over the terrain and swim: the player and creatures.
 
+use std::time::Duration;
+
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use crate::{
-    AppState,
+    AppState, flight,
     terrain::{CELL, Material, Shape, Terrain},
 };
 
@@ -76,6 +78,14 @@ pub struct Body {
     pub sprint: bool,
     /// No gravity; moves freely (creative mode).
     pub flying: bool,
+    /// Gliding on elytra: moved by wing physics along `glide_dir` instead of walking.
+    pub gliding: bool,
+    /// Unit view direction, for gliding and boosting.
+    pub glide_dir: Vec3,
+    /// Seconds of booster flame left; while gliding it also pushes along `glide_dir`.
+    pub boost: f32,
+    /// Speed lost to a wall this frame, for the one who steers to be hurt by.
+    pub crash: f32,
     pub velocity: Vec3,
     pub ground_normal: Option<Vec3>,
     pub in_water: bool,
@@ -98,6 +108,10 @@ impl Body {
             sneak: false,
             sprint: false,
             flying: false,
+            gliding: false,
+            glide_dir: Vec3::NEG_Z,
+            boost: 0.0,
+            crash: 0.0,
             velocity: Vec3::ZERO,
             ground_normal: None,
             in_water: false,
@@ -128,6 +142,7 @@ fn move_bodies(
     }
     for (entity, mut body, mut transform) in &mut bodies {
         let body = &mut *body;
+        body.boost = (body.boost - dt).max(0.0);
         // Ground that isn't collidable yet would let bodies fall through; wait for it.
         let ahead = transform.translation + body.velocity * dt - Vec3::Y;
         if !terrain.has_collision_at(transform.translation) || !terrain.has_collision_at(ahead) {
@@ -164,6 +179,13 @@ fn move_bodies(
         body.in_water = body.in_lava || terrain.is_water(transform.translation + offset);
         body.impact = 0.0;
         let was_grounded = body.ground_normal.is_some();
+        if body.gliding && (body.in_water || was_grounded) {
+            body.gliding = false;
+        }
+        if body.gliding {
+            glide_body(body, &mut transform, dt, &move_and_slide, &shape, offset, &filter);
+            continue;
+        }
 
         let on_soul_sand = was_grounded
             && terrain.block(((transform.translation - Vec3::Y * 0.1) / CELL).floor().as_ivec3()).material
@@ -290,6 +312,54 @@ fn move_bodies(
             body.velocity.y = 0.0;
         }
     }
+}
+
+/// One frame of gliding: wing physics, then a slide along whatever is in the way. A wall at
+/// speed shows up in `crash`; the ground ends the glide and its vertical speed is the impact.
+fn glide_body(
+    body: &mut Body,
+    transform: &mut Transform,
+    dt: f32,
+    move_and_slide: &MoveAndSlide,
+    shape: &Collider,
+    offset: Vec3,
+    filter: &SpatialQueryFilter,
+) {
+    let mut velocity = flight::glide(body.velocity, body.glide_dir, dt);
+    if body.boost > 0.0 {
+        velocity = flight::boost_push(velocity, body.glide_dir, dt);
+    }
+    let out = move_and_slide.move_and_slide(
+        shape,
+        transform.translation + offset,
+        Quat::IDENTITY,
+        velocity,
+        Duration::from_secs_f32(dt),
+        &MoveAndSlideConfig::default(),
+        filter,
+        |_| MoveAndSlideHitResponse::Accept,
+    );
+    let mut center = out.position;
+    body.crash = (velocity.with_y(0.0).length() - out.projected_velocity.with_y(0.0).length()).max(0.0);
+    body.velocity = out.projected_velocity;
+    body.fall_speed = 0.0;
+    body.impact = 0.0;
+    let hit = move_and_slide.spatial_query.cast_shape(
+        shape,
+        center,
+        Quat::IDENTITY,
+        Dir3::NEG_Y,
+        &ShapeCastConfig::from_max_distance(0.05),
+        filter,
+    );
+    if let Some(hit) = hit.filter(|h| velocity.y <= 0.0 && h.normal1.y >= MIN_GROUND_NORMAL_Y) {
+        center.y -= (hit.distance - 0.01).max(0.0);
+        body.ground_normal = Some(hit.normal1);
+        body.gliding = false;
+        body.impact = (-velocity.y).max(0.0);
+        body.velocity.y = body.velocity.y.max(0.0);
+    }
+    transform.translation = center - offset;
 }
 
 /// If a body standing at `feet` is stuck in a block, the height of the nearest place

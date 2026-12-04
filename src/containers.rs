@@ -203,6 +203,8 @@ pub enum SlotRef {
     FurnaceFuel,
     FurnaceOutput,
     Chest(usize),
+    /// Where elytra are worn.
+    Back,
 }
 
 /// Read access to every slot, for drawing.
@@ -219,6 +221,7 @@ impl Slots<'_, '_> {
     pub fn get(&self, slot: SlotRef) -> Option<Stack> {
         match (slot, *self.open) {
             (SlotRef::Inventory(i), _) => self.inventory.as_ref()?.slots[i],
+            (SlotRef::Back, _) => self.inventory.as_ref()?.back,
             (SlotRef::Grid(i), _) => self.grid.slots.get(i).copied().flatten(),
             (SlotRef::Result, _) => self.grid.recipe().map(|r| Stack::new(r.output, r.count)),
             (SlotRef::FurnaceInput, OpenContainer::Furnace(e)) => self.furnaces.get(e).ok()?.input,
@@ -265,6 +268,7 @@ impl SlotsMut<'_, '_> {
     pub fn slot(&mut self, slot: SlotRef) -> Option<&mut Option<Stack>> {
         match (slot, *self.open) {
             (SlotRef::Inventory(i), _) => self.inventory.slots.get_mut(i),
+            (SlotRef::Back, _) => Some(&mut self.inventory.back),
             (SlotRef::Grid(i), _) => self.grid.slots.get_mut(i),
             (SlotRef::FurnaceInput, OpenContainer::Furnace(e)) => {
                 Some(&mut self.furnaces.get_mut(e).ok()?.into_inner().input)

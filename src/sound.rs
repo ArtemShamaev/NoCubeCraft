@@ -132,6 +132,8 @@ struct Sounds {
     effects: HashMap<Sfx, Vec<Handle<AudioSource>>>,
     wind: Handle<AudioSource>,
     rumble: Handle<AudioSource>,
+    rush: Handle<AudioSource>,
+    jet: Handle<AudioSource>,
     birds: Handle<AudioSource>,
     crickets: Handle<AudioSource>,
 }
@@ -150,10 +152,14 @@ fn setup(mut commands: Commands, server: Res<AssetServer>, mut sources: ResMut<A
     }
     let wind = synth(wind());
     let rumble = synth(rumble());
+    let rush = synth(rush());
+    let jet = synth(jet());
     commands.insert_resource(Sounds {
         effects,
         wind,
         rumble,
+        rush,
+        jet,
         birds: server.load("sounds/birds.ogg"),
         crickets: server.load("sounds/crickets.ogg"),
     });
@@ -225,6 +231,10 @@ enum Ambience {
     Birds,
     Crickets,
     Rumble,
+    /// Air rushing past a glider, louder the faster it goes.
+    Rush,
+    /// A jet booster's roar.
+    Jet,
 }
 
 fn start_ambience(mut commands: Commands, sounds: Res<Sounds>) {
@@ -233,6 +243,8 @@ fn start_ambience(mut commands: Commands, sounds: Res<Sounds>) {
         (Ambience::Birds, sounds.birds.clone()),
         (Ambience::Crickets, sounds.crickets.clone()),
         (Ambience::Rumble, sounds.rumble.clone()),
+        (Ambience::Rush, sounds.rush.clone()),
+        (Ambience::Jet, sounds.jet.clone()),
     ] {
         commands.spawn((
             DespawnOnExit(AppState::Game),
@@ -249,6 +261,7 @@ fn ambience(
     time_of_day: Option<Res<TimeOfDay>>,
     terrain: Option<Res<Terrain>>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
+    body: Query<&Body, With<Player>>,
     mut loops: Query<(&Ambience, &mut AudioSink)>,
 ) {
     let (Some(time_of_day), Some(terrain)) = (time_of_day, terrain) else { return };
@@ -257,8 +270,19 @@ fn ambience(
     let nether = is_nether(eye);
     let depth = terrain.surface_height(eye.x, eye.z) - eye.y;
     let outdoors = if nether { 0.0 } else { 1.0 - ((depth - 2.0) / 10.0).clamp(0.0, 1.0) };
+    let body = body.single().ok();
+    let gliding = body.filter(|b| b.gliding).map_or(0.0, |b| (b.velocity.length() / 35.0).clamp(0.1, 1.0));
+    let boosting = body.is_some_and(|b| b.boost > 0.0);
     for (kind, mut sink) in &mut loops {
         let volume = match kind {
+            Ambience::Rush => 0.7 * gliding * gliding,
+            Ambience::Jet => {
+                if boosting {
+                    0.6
+                } else {
+                    0.0
+                }
+            }
             Ambience::Wind => (0.18 - 0.08 * night) * outdoors,
             Ambience::Birds => 0.35 * (1.0 - night) * outdoors,
             Ambience::Crickets => 0.3 * night * outdoors,
@@ -495,6 +519,32 @@ fn wind() -> Vec<f32> {
     let mut samples = render(SECONDS, |t| {
         let gust = 0.55 + 0.3 * sine(1.0 / SECONDS, t) + 0.15 * sine(3.0 / SECONDS, t);
         lp.run(rng.noise(), 0.02 + 0.02 * gust) * 6.0 * gust
+    });
+    crossfade_loop(&mut samples);
+    samples
+}
+
+/// Air torn by a fast glider: bright noise with a slow swell.
+fn rush() -> Vec<f32> {
+    const SECONDS: f32 = 4.0;
+    let mut rng = Rng(4242);
+    let mut lp = LowPass(0.0);
+    let mut samples = render(SECONDS, |t| {
+        let swell = 0.75 + 0.25 * sine(2.0 / SECONDS, t);
+        lp.run(rng.noise(), 0.16 + 0.04 * swell) * 3.0 * swell
+    });
+    crossfade_loop(&mut samples);
+    samples
+}
+
+/// The jet booster's roar: hard low-passed noise on a rough low growl.
+fn jet() -> Vec<f32> {
+    const SECONDS: f32 = 2.0;
+    let mut rng = Rng(9001);
+    let mut lp = LowPass(0.0);
+    let mut samples = render(SECONDS, |t| {
+        let flutter = 0.8 + 0.2 * sine(23.0, t);
+        lp.run(rng.noise(), 0.09) * 5.0 * flutter + sine(70.0, t) * 0.12 * flutter
     });
     crossfade_loop(&mut samples);
     samples

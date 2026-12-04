@@ -8,6 +8,7 @@ use crate::{
     containers::{CHEST_SLOTS, CraftGrid, Fill, OpenContainer, SlotRef, Slots, SlotsMut},
     crafting::{self, Recipe},
     drops::Drop,
+    flight,
     hud::{SLOT_SIZE, SlotView, Toast, spawn_slot},
     icons::ItemIcons,
     items::{HOTBAR, Inventory, Item, SLOTS, Stack},
@@ -180,6 +181,15 @@ fn spawn_screen(
     spawn_container(&mut commands, main, *container, grid.width);
 
     commands.spawn((title("Инвентарь"), ChildOf(main)));
+    let back = row(&mut commands, main);
+    slot(&mut commands, back, SlotRef::Back);
+    commands.spawn((
+        Text::new("Спина: элитры"),
+        TextFont { font_size: FontSize::Px(15.0), ..default() },
+        TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7)),
+        Node { margin: UiRect::left(px(8)), ..default() },
+        ChildOf(back),
+    ));
     // Backpack rows first, the hotbar row last, like on screen.
     for (n, r) in (1..SLOTS / HOTBAR).chain([0]).enumerate() {
         let line = row(&mut commands, main);
@@ -411,6 +421,13 @@ fn press_slot_inner(
         source if shift && primary => quick_move(slots, source),
         source => {
             let Some(cell) = slots.slot(source) else { return };
+            // Fuel dropped on a booster goes into its tank.
+            if flight::refuel_click(cell, &mut held.0) {
+                return;
+            }
+            if source == SlotRef::Back && held.0.is_some_and(|h| h.item != Item::Elytra) {
+                return;
+            }
             let (slot, hand) = if primary { move_all(*cell, held.0) } else { move_some(*cell, held.0) };
             *cell = slot;
             held.0 = hand;
@@ -473,7 +490,9 @@ fn take_result(slots: &mut SlotsMut, held: &mut Option<Stack>, all: bool) -> boo
 /// Shift-click: inventory into the open container (or between hotbar and backpack), and back.
 fn quick_move(slots: &mut SlotsMut, source: SlotRef) {
     let Some(stack) = slots.slot(source).and_then(|s| s.take()) else { return };
+    let wearable = stack.item == Item::Elytra && slots.inventory.back.is_none();
     let targets: Vec<SlotRef> = match (source, *slots.open) {
+        (SlotRef::Inventory(_), _) if wearable => vec![SlotRef::Back],
         (SlotRef::Inventory(_), OpenContainer::Chest(_)) => (0..CHEST_SLOTS).map(SlotRef::Chest).collect(),
         (SlotRef::Inventory(_), OpenContainer::Furnace(_)) => {
             if crafting::burn(stack.item).is_some() && crafting::smelt(stack.item).is_none() {
@@ -547,9 +566,12 @@ fn hover_slot(
     let Ok(view) = views.get(over.event_target()) else { return };
     text.0 = slots
         .get(view.source)
-        .map(|s| match s.item.tool() {
-            Some(tool) => format!("{} (прочность {}/{})", s.item.name(), tool.durability - s.wear, tool.durability),
-            None => s.item.name().to_string(),
+        .map(|s| match (s.item.tool(), flight::wear_text(&s)) {
+            (Some(tool), _) => {
+                format!("{} (прочность {}/{})", s.item.name(), tool.durability - s.wear, tool.durability)
+            }
+            (None, Some(text)) => format!("{} ({text})", s.item.name()),
+            (None, None) => s.item.name().to_string(),
         })
         .unwrap_or_default();
 }

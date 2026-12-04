@@ -8,6 +8,7 @@ use crate::{
     Creative, Mode,
     body::{Body, MoveBodies},
     player::Player,
+    terrain::{CELL, Material, Terrain},
 };
 
 pub const MAX_HEALTH: f32 = 20.0;
@@ -23,6 +24,8 @@ const WELL_FED: f32 = 16.0;
 const SAFE_FALL: f32 = 3.5;
 /// Health per second lost in lava.
 const LAVA_BURN: f32 = 6.0;
+/// Seconds between points of damage from standing on magma.
+const MAGMA_SECS: f32 = 0.5;
 /// Sprinting and jumping make hungry this much faster.
 const EXERTION: f32 = 2.5;
 /// Too hungry to sprint at or below this.
@@ -36,7 +39,7 @@ impl Plugin for SurvivalPlugin {
         // while others keep playing.
         app.add_server_message::<Hurt>(Channel::Ordered).add_systems(Update, take_hurt).add_systems(
             Update,
-            (fall_damage.after(MoveBodies), burn, metabolism, die)
+            (fall_damage.after(MoveBodies), burn, scorch, metabolism, die)
                 .chain()
                 .run_if(|mode: Option<Res<State<Mode>>>| mode.is_some_and(|m| **m != Mode::Dead)),
         );
@@ -133,6 +136,29 @@ fn burn(time: Res<Time>, creative: Res<Creative>, mut vitals: ResMut<Vitals>, bo
         vitals.damage(LAVA_BURN * time.delta_secs());
         // A steady burn, not a flash every frame.
         vitals.hurt = hurt.max(0.15);
+    }
+}
+
+/// Standing on magma hurts, unless sneaking.
+fn scorch(
+    time: Res<Time>,
+    creative: Res<Creative>,
+    terrain: Option<Res<Terrain>>,
+    mut vitals: ResMut<Vitals>,
+    player: Single<(&Body, &Transform), With<Player>>,
+    mut since: Local<f32>,
+) {
+    let (body, transform) = *player;
+    let Some(terrain) = terrain else { return };
+    let under = terrain.block(((transform.translation - Vec3::Y * 0.1) / CELL).floor().as_ivec3());
+    if under.material != Material::Magma || body.sneak || body.ground_normal.is_none() || creative.0 {
+        *since = 0.0;
+        return;
+    }
+    *since += time.delta_secs();
+    if *since >= MAGMA_SECS {
+        *since = 0.0;
+        vitals.damage(1.0);
     }
 }
 

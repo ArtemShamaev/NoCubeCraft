@@ -19,6 +19,7 @@ mod embedded;
 mod explosions;
 mod falling;
 mod flight;
+mod fortresses;
 mod goals;
 mod hands;
 mod hud;
@@ -141,6 +142,7 @@ fn main() {
         ))
         .add_plugins((
             villages::VillagesPlugin,
+            fortresses::FortressesPlugin,
             villagers::VillagersPlugin,
             trade::TradePlugin,
             portals::PortalsPlugin,

@@ -13,7 +13,7 @@ use bevy::{
 use crate::{
     AppState,
     settings::Settings,
-    terrain::{NETHER_VIEW, Terrain, ViewDistance, is_nether},
+    terrain::{NETHER_VIEW, NetherBiome, Terrain, ViewDistance, is_nether},
 };
 
 const DAY_LENGTH_SECS: f32 = 600.0;
@@ -166,6 +166,7 @@ fn advance(
     dome: Single<(&Dome, &mut Visibility)>,
     mut sky_materials: ResMut<Assets<SkyMaterial>>,
     real: Res<Time<Real>>,
+    mut haze: Local<Option<(Srgba, Srgba)>>,
 ) {
     time_of_day.0 = (time_of_day.0 + time.delta_secs() / DAY_LENGTH_SECS).fract();
     let angle = time_of_day.0 * TAU;
@@ -188,12 +189,20 @@ fn advance(
         *transform = Transform::default().looking_to(Vec3::new(0.3, 1.0, 0.2), Vec3::X);
         light.illuminance = LAVA_LUX;
         light.color = LAVA_GLOW.into();
-        clear.0 = NETHER_FOG.into();
-        ambient.color = NETHER_AMBIENT.into();
+        // The haze drifts to the colours of the biome the eye is in.
+        let (target_fog, target_ambient) =
+            nether_haze(eye.map_or(NetherBiome::Wastes, |e| terrain.nether_biome(e.x, e.z)));
+        let (haze_fog, haze_ambient) = haze.get_or_insert((target_fog, target_ambient));
+        let k = 1.0 - (-1.5 * time.delta_secs()).exp();
+        *haze_fog = haze_fog.mix(&target_fog, k);
+        *haze_ambient = haze_ambient.mix(&target_ambient, k);
+        let nether_fog = *haze_fog;
+        clear.0 = nether_fog.into();
+        ambient.color = (*haze_ambient).into();
         ambient.brightness = NETHER_BRIGHTNESS;
         for (mut fog, camera) in &mut fog {
             let lava = terrain.is_lava(camera.translation());
-            fog.color = if lava { Srgba::rgb(0.9, 0.3, 0.02) } else { NETHER_FOG }.into();
+            fog.color = if lava { Srgba::rgb(0.9, 0.3, 0.02) } else { nether_fog }.into();
             fog.directional_light_color = Color::NONE;
             let end = if lava { 2.0 } else { view.0.min(NETHER_VIEW) * 0.9 };
             fog.falloff = FogFalloff::Linear { start: end * 0.3, end };
@@ -243,6 +252,17 @@ fn advance(
             fog.directional_light_color = sunlight.with_alpha(0.4 * day).into();
             fog.falloff = FogFalloff::Linear { start: view.0 * FOG_START, end: view.0 * FOG_END };
         }
+    }
+}
+
+/// Haze and ambient light of each Nether biome.
+fn nether_haze(biome: NetherBiome) -> (Srgba, Srgba) {
+    match biome {
+        NetherBiome::Wastes => (NETHER_FOG, NETHER_AMBIENT),
+        NetherBiome::CrimsonForest => (Srgba::rgb(0.46, 0.04, 0.07), Srgba::rgb(1.0, 0.5, 0.5)),
+        NetherBiome::WarpedForest => (Srgba::rgb(0.04, 0.27, 0.3), Srgba::rgb(0.55, 0.95, 0.95)),
+        NetherBiome::SoulSandValley => (Srgba::rgb(0.13, 0.2, 0.3), Srgba::rgb(0.6, 0.75, 1.0)),
+        NetherBiome::BasaltDeltas => (Srgba::rgb(0.27, 0.19, 0.3), Srgba::rgb(0.85, 0.7, 0.95)),
     }
 }
 

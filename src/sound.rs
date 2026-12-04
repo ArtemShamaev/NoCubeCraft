@@ -15,7 +15,7 @@ use crate::{
     player::{Player, PlayerCamera},
     sky::TimeOfDay,
     survival::Vitals,
-    terrain::{CELL, Material, Terrain, is_nether},
+    terrain::{CELL, Material, NetherBiome, Terrain, is_nether},
 };
 
 const RATE: u32 = 22_050;
@@ -288,7 +288,8 @@ fn ambience(
             Ambience::Crickets => 0.3 * night * outdoors,
             Ambience::Rumble => {
                 if nether {
-                    0.5
+                    // Louder in the soul sand valley.
+                    if terrain.nether_biome(eye.x, eye.z) == NetherBiome::SoulSandValley { 0.9 } else { 0.5 }
                 } else {
                     0.0
                 }

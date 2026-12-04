@@ -62,6 +62,8 @@ pub struct Shoot {
     pub by_player: bool,
     /// A ghast's fireball: flies straight and blows up where it hits.
     pub fire: bool,
+    /// A blaze's small fireball (with `fire`): hurts what it hits, but blows nothing up.
+    pub small: bool,
 }
 
 /// Seconds the bow in hand has been drawn, while it is.
@@ -81,6 +83,7 @@ struct Arrow {
     damage: f32,
     by_player: bool,
     fire: bool,
+    small: bool,
     age: f32,
     /// Seconds since it stuck in something.
     stuck: Option<f32>,
@@ -91,6 +94,7 @@ struct ArrowAssets {
     mesh: Handle<Mesh>,
     material: Handle<StandardMaterial>,
     fireball: Handle<Mesh>,
+    spark: Handle<Mesh>,
     flame: Handle<StandardMaterial>,
 }
 
@@ -103,6 +107,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
             ..default()
         }),
         fireball: meshes.add(Sphere::new(0.3).mesh().ico(2).expect("small subdivision count")),
+        spark: meshes.add(Sphere::new(0.13).mesh().ico(1).expect("small subdivision count")),
         flame: materials.add(StandardMaterial {
             base_color: Color::srgb(1.0, 0.5, 0.1),
             emissive: LinearRgba::rgb(14.0, 5.0, 0.8),
@@ -147,6 +152,7 @@ fn draw_bow(
         damage: 1.5 + 5.5 * pull,
         by_player: true,
         fire: false,
+        small: false,
     });
 }
 
@@ -156,12 +162,13 @@ fn loose(mut commands: Commands, mut shots: MessageReader<FromClient<Shoot>>, mu
         commands.spawn((
             DespawnOnExit(AppState::Game),
             Replicated,
-            ArrowLook(shot.fire),
+            ArrowLook(shot.fire, shot.small),
             Arrow {
                 velocity: shot.velocity,
                 damage: shot.damage,
                 by_player: shot.by_player,
                 fire: shot.fire,
+                small: shot.small,
                 age: 0.0,
                 stuck: None,
             },
@@ -175,20 +182,16 @@ fn loose(mut commands: Commands, mut shots: MessageReader<FromClient<Shoot>>, mu
 
 /// Marks an arrow (or a fireball) for everyone to see; its flight is the host's business.
 #[derive(Component, Serialize, Deserialize)]
-struct ArrowLook(bool);
+struct ArrowLook(bool, bool);
 
 fn show_arrow(add: On<Add<ArrowLook>>, mut commands: Commands, looks: Query<&ArrowLook>, assets: Res<ArrowAssets>) {
-    let fire = looks.get(add.entity).is_ok_and(|l| l.0);
+    let (fire, small) = looks.get(add.entity).map_or((false, false), |l| (l.0, l.1));
     let mut arrow = commands.entity(add.entity);
     if fire {
-        arrow
-            .insert((Mesh3d(assets.fireball.clone()), MeshMaterial3d(assets.flame.clone()), NotShadowCaster))
-            .with_child(PointLight {
-                color: Color::srgb(1.0, 0.55, 0.2),
-                intensity: 120_000.0,
-                range: 8.0,
-                ..default()
-            });
+        let ball = if small { &assets.spark } else { &assets.fireball };
+        arrow.insert((Mesh3d(ball.clone()), MeshMaterial3d(assets.flame.clone()), NotShadowCaster)).with_child(
+            PointLight { color: Color::srgb(1.0, 0.55, 0.2), intensity: 120_000.0, range: 8.0, ..default() },
+        );
     } else {
         arrow.insert((Mesh3d(assets.mesh.clone()), MeshMaterial3d(assets.material.clone()), NotShadowCaster));
     }
@@ -268,6 +271,7 @@ fn fly(
             };
             let push = dir.with_y(0.0).normalize_or_zero() * 3.0;
             if arrow.fire
+                && !arrow.small
                 && (guests.iter().any(|(t, _)| hits(t.translation + Vec3::Y * player::HEIGHT * 0.5)) || hits(chest))
             {
                 explode.write(Explode { at: from, radius: FIREBALL_BLAST });
@@ -295,7 +299,9 @@ fn fly(
             }
         }
 
-        if wall.is_finite() && arrow.fire {
+        if wall.is_finite() && arrow.small {
+            commands.entity(entity).despawn();
+        } else if wall.is_finite() && arrow.fire {
             explode.write(Explode { at: from + *dir * (wall - 0.3).max(0.0), radius: FIREBALL_BLAST });
             commands.entity(entity).despawn();
         } else if wall.is_finite() {

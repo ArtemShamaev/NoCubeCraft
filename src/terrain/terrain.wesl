@@ -14,10 +14,11 @@ const TEXTURE_SPAN: f32 = 2.0;
 const DIRT_LAYER: i32 = 1;
 const COAL: vec3<f32> = vec3(0.012, 0.012, 0.014);
 const DIAMOND: vec3<f32> = vec3(0.25, 0.85, 0.9);
-const GLOW: vec3<f32> = vec3(3.2, 2.2, 0.8);
+const GLOW: vec3<f32> = vec3(1.6, 1.1, 0.35);
 const EMERALD: vec3<f32> = vec3(0.05, 0.75, 0.25);
 const QUARTZ: vec3<f32> = vec3(0.9, 0.88, 0.8);
 const MAGMA_GLOW: vec3<f32> = vec3(1.6, 0.45, 0.08);
+const SHROOM_GLOW: vec3<f32> = vec3(1.8, 0.62, 0.1);
 const IRON: vec3<f32> = vec3(0.45, 0.20, 0.09);
 
 fn hash(p: vec3<i32>) -> f32 {
@@ -126,13 +127,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var color = albedo * in.color.rgb * ao * (0.86 + 0.24 * patches) * mix(1.0, 0.93 + 0.14 * tint, near);
 
     if code > 3.5 && code < 4.5 {
-        // Glowstone shines by itself, brighter in its crystals.
+        // Glowstone shines by itself, brighter in its crystals; shroomlight, whose tint is
+        // redder, shines orange. The alpha keeps the camera's exposure out of it.
         let fleck = noise(p * 6.0);
-        pbr_input.material.emissive = vec4(GLOW * (0.8 + 1.4 * fleck), 1.0);
+        let lamp = select(GLOW, SHROOM_GLOW, in.color.g < in.color.r * 0.65);
+        pbr_input.material.emissive = vec4(lamp * (0.7 + 0.7 * fleck), 0.0);
     } else if code > 5.5 && code < 6.5 {
         // Magma glows dimly, brighter in its cracks.
         let fleck = noise(p * 6.0);
-        pbr_input.material.emissive = vec4(MAGMA_GLOW * (0.15 + 0.9 * step(0.55, fleck)), 1.0);
+        pbr_input.material.emissive = vec4(MAGMA_GLOW * (0.12 + 0.7 * step(0.55, fleck)), 0.0);
     } else if code > 0.5 {
         let fleck = step(0.6, noise(p * 6.0));
         let ore = select(select(select(select(COAL, IRON, code > 1.5), DIAMOND, code > 2.5), EMERALD, code > 4.5), QUARTZ, code > 6.5);

@@ -1,4 +1,5 @@
-//! Lakes and seas: still water filling every column whose ground lies below sea level.
+//! Lakes and seas: still water filling every column whose ground lies below sea level; and the
+//! Nether's lava sea, filling every open space below its surface.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -9,7 +10,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
-use super::generator::Generator;
+use super::{generator::Generator, nether::LAVA_Y};
 
 pub const SEA_LEVEL: f32 = 15.5;
 /// Water is meshed in square tiles this wide, independent of terrain chunks.
@@ -19,16 +20,21 @@ const CELL: f32 = 2.0;
 /// Quads reaching a little under the shore keep the waterline free of gaps; the ground hides them.
 const SHORE_OVERLAP: f32 = 1.5;
 
-/// Water surface of one tile, relative to the tile's corner at height zero.
-pub fn mesh(generator: &Generator, tile: IVec2) -> Option<Mesh> {
+/// Water (or lava) surface of one tile, relative to the tile's corner at height zero.
+pub fn mesh(generator: &Generator, tile: IVec2, lava: bool) -> Option<Mesh> {
     let origin = tile.as_vec2() * TILE;
     let n = (TILE / CELL) as i32 + 1;
     let wet: Vec<bool> = (0..n * n)
         .map(|i| {
             let p = origin + Vec2::new((i % n) as f32, (i / n) as f32) * CELL;
-            generator.height(p.x, p.y) < SEA_LEVEL + SHORE_OVERLAP
+            if lava {
+                generator.nether.lava_at(p.x, p.y)
+            } else {
+                generator.height(p.x, p.y) < SEA_LEVEL + SHORE_OVERLAP
+            }
         })
         .collect();
+    let level = if lava { LAVA_Y } else { SEA_LEVEL };
 
     let mut positions = Vec::new();
     let mut indices = Vec::new();
@@ -39,7 +45,7 @@ pub fn mesh(generator: &Generator, tile: IVec2) -> Option<Mesh> {
                 continue;
             }
             let base = positions.len() as u32;
-            positions.extend(corners.map(|(x, z)| Vec3::new(x as f32 * CELL, SEA_LEVEL, z as f32 * CELL)));
+            positions.extend(corners.map(|(x, z)| Vec3::new(x as f32 * CELL, level, z as f32 * CELL)));
             indices.extend([base, base + 2, base + 1, base, base + 3, base + 2]);
         }
     }
@@ -80,5 +86,30 @@ pub fn new_material() -> WaterMaterial {
             ..default()
         },
         extension: WaterExtension {},
+    }
+}
+
+pub type LavaMaterial = ExtendedMaterial<StandardMaterial, LavaExtension>;
+
+/// Slowly churning glowing rock.
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct LavaExtension {}
+
+impl MaterialExtension for LavaExtension {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://nocubecraft/terrain/lava.wesl".into()
+    }
+}
+
+pub fn new_lava() -> LavaMaterial {
+    ExtendedMaterial {
+        base: StandardMaterial {
+            base_color: Color::srgb(0.9, 0.35, 0.05),
+            perceptual_roughness: 0.6,
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        },
+        extension: LavaExtension {},
     }
 }

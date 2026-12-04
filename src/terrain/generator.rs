@@ -1,11 +1,13 @@
-//! Deterministic world: height map, shaped surface cells, caves, ores, trees and ruins.
+//! Deterministic world: height map, shaped surface cells, caves, ores, trees, ruins, villages
+//! and the Nether.
 
-use bevy::math::{IVec2, IVec3, Vec3, Vec3Swizzles};
+use bevy::math::{IVec2, IVec3, Vec3};
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti};
 
 use super::{
     blocks::{Block, Material, Shape},
-    shards::{self, Shards},
+    nether::{self, Nether},
+    village::Villages,
     water::SEA_LEVEL,
 };
 
@@ -30,6 +32,13 @@ const CAVERN_THRESHOLD: f32 = 0.56;
 /// Iron only appears below this height, diamonds far deeper.
 const IRON_MAX_Y: f32 = 10.0;
 const DIAMOND_MAX_Y: f32 = -8.0;
+/// Obsidian lies deeper still.
+const OBSIDIAN_MAX_Y: f32 = -22.0;
+/// Emeralds hide in mountains, one cell at a time.
+const EMERALD_MIN_GROUND: f32 = 55.0;
+const EMERALD_CHANCE: f32 = 0.004;
+/// The bottom of the world: bedrock from here down, a ragged metre or so at its top.
+pub const BEDROCK_Y: f32 = -64.0;
 /// Trees stand on a jittered grid with cells this wide; at most one per cell.
 const TREE_CELL: i32 = 7;
 /// Furthest a tree reaches from its trunk, horizontally and upwards.
@@ -50,7 +59,8 @@ pub struct Generator {
     snow: Perlin,
     temperature: Fbm<Perlin>,
     humidity: Fbm<Perlin>,
-    pub shards: Shards,
+    pub nether: Nether,
+    pub(super) villages: Villages,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,7 +98,8 @@ impl Generator {
             snow: Perlin::new(seed.wrapping_add(8)),
             temperature: Fbm::new(seed.wrapping_add(11)).set_octaves(3).set_frequency(1.0 / 900.0),
             humidity: Fbm::new(seed.wrapping_add(12)).set_octaves(3).set_frequency(1.0 / 700.0),
-            shards: Shards::new(seed),
+            nether: Nether::new(seed),
+            villages: Villages::default(),
         }
     }
 
@@ -167,8 +178,8 @@ impl Generator {
     /// `n`³ cells of edge `cell`, the first one's low corner at `min`; x fastest, then y, then z.
     /// Caves and ores only appear when `detail` is set; far away nobody sees them.
     pub fn sample(&self, min: Vec3, cell: f32, n: usize, detail: bool) -> Vec<Block> {
-        if shards::contains(min.y, min.y + cell * n as f32) {
-            return self.shards.sample(min, cell, n);
+        if nether::contains(min.y, min.y + cell * n as f32) {
+            return self.nether.sample(min, cell, n);
         }
         let columns = Columns::new(self, min, cell, n);
         let mut lattice = Lattice::new(min.floor().as_ivec3(), cell * n as f32);
@@ -193,11 +204,22 @@ impl Generator {
                     if y0 + cell < column.height - 0.3 {
                         block.material = if depth < TOPSOIL_DEPTH { column.subsoil } else { Material::Stone };
                     }
+                    let rough = (hash3(center.floor().as_ivec3() * IVec3::new(1, 0, 1), 0xbed) * 1.5).floor();
+                    if center.y < BEDROCK_Y + rough {
+                        out[x + n * (y + n * z)] = Block::solid(Material::Bedrock);
+                        continue;
+                    }
                     if detail && depth > column.cave_top && lattice.cave(self, center, depth, column.cave_top) {
                         continue;
                     }
                     if detail && block.material == Material::Stone {
                         block.material = lattice.ore(self, center);
+                        let emerald = column.height > EMERALD_MIN_GROUND
+                            && depth > 4.0
+                            && hash3((center / cell).floor().as_ivec3(), 0xe3e7) < EMERALD_CHANCE;
+                        if emerald && block.material == Material::Stone {
+                            block.material = Material::EmeraldOre;
+                        }
                     }
                     out[x + n * (y + n * z)] = block;
                 }
@@ -206,19 +228,8 @@ impl Generator {
 
         self.plant_trees(&mut out, min, cell, n);
         self.build_structures(&mut out, min, cell, n);
+        self.build_villages(&mut out, min, cell, n);
         out
-    }
-
-    /// Where the trees (not cacti) grow within `radius` of `center`, at their trunks' feet.
-    pub fn trees_near(&self, center: Vec3, radius: f32) -> Vec<Vec3> {
-        let lo = ((center.xz() - radius) / TREE_CELL as f32).floor().as_ivec2();
-        let hi = ((center.xz() + radius) / TREE_CELL as f32).floor().as_ivec2();
-        (lo.y..=hi.y)
-            .flat_map(|z| (lo.x..=hi.x).map(move |x| IVec2::new(x, z)))
-            .filter_map(|id| self.tree_at(id))
-            .filter(|t| t.kind != TreeKind::Cactus && t.base.xz().distance(center.xz()) < radius)
-            .map(|t| t.base)
-            .collect()
     }
 
     fn tree_at(&self, id: IVec2) -> Option<Tree> {
@@ -240,6 +251,10 @@ impl Generator {
             return None;
         }
         if !(BEACH_HEIGHT + 0.5..SNOW_HEIGHT - 8.0).contains(&ground) {
+            return None;
+        }
+        // Villages keep their streets clear.
+        if self.in_village(bevy::math::Vec2::new(x, z)) {
             return None;
         }
         let slope = (self.height(x + 1.0, z) - self.height(x - 1.0, z))
@@ -385,22 +400,27 @@ impl Columns {
         }
         // Each corner rounds to the cell's top or bottom; neighbours round shared corners the
         // same way, so their faces always meet.
-        let high = fill.map(|f| f >= 0.5);
-        match high.iter().filter(|h| **h).count() {
-            0 => None,
-            1 => Some(Shape::outer_corner(high.iter().position(|h| *h).unwrap() as u8)),
-            3 => {
-                let low = high.iter().position(|h| !*h).unwrap();
-                Some(Shape::inner_corner(((low + 2) % 4) as u8))
-            }
-            4 => Some(Shape::CUBE),
-            _ => match (0..4).find(|&i| high[i] && high[(i + 1) % 4]) {
-                // Two neighbouring corners up: a ramp rising towards that side.
-                Some(i) => Some(Shape::slope(((i + 1) % 4) as u8)),
-                // Opposite corners up: a saddle, closest to a full cell.
-                None => Some(Shape::CUBE),
-            },
+        corner_shape(fill.map(|f| f >= 0.5))
+    }
+}
+
+/// The shape of a cell from which of its top corners are up (+X+Z, -X+Z, -X-Z, +X-Z):
+/// ramps and corners instead of little walls; `None` if none are.
+pub(super) fn corner_shape(high: [bool; 4]) -> Option<Shape> {
+    match high.iter().filter(|h| **h).count() {
+        0 => None,
+        1 => Some(Shape::outer_corner(high.iter().position(|h| *h).unwrap() as u8)),
+        3 => {
+            let low = high.iter().position(|h| !*h).unwrap();
+            Some(Shape::inner_corner(((low + 2) % 4) as u8))
         }
+        4 => Some(Shape::CUBE),
+        _ => match (0..4).find(|&i| high[i] && high[(i + 1) % 4]) {
+            // Two neighbouring corners up: a ramp rising towards that side.
+            Some(i) => Some(Shape::slope(((i + 1) % 4) as u8)),
+            // Opposite corners up: a saddle, closest to a full cell.
+            None => Some(Shape::CUBE),
+        },
     }
 }
 
@@ -472,7 +492,9 @@ impl Lattice {
     /// Ore comes in whole cubic metres.
     fn ore(&mut self, generator: &Generator, p: Vec3) -> Material {
         let v = self.get(generator, p.floor().as_ivec3());
-        if p.y < DIAMOND_MAX_Y && v[3] < -0.62 {
+        if p.y < OBSIDIAN_MAX_Y && v[2] < -0.72 {
+            Material::Obsidian
+        } else if p.y < DIAMOND_MAX_Y && v[3] < -0.62 {
             Material::DiamondOre
         } else if p.y < IRON_MAX_Y && v[3] > 0.55 {
             Material::IronOre
@@ -559,7 +581,7 @@ pub(super) fn hash2(p: IVec2) -> u32 {
     (h >> 22) ^ h
 }
 
-fn hash3(p: IVec3, seed: u32) -> f32 {
+pub(super) fn hash3(p: IVec3, seed: u32) -> f32 {
     let h = hash2(IVec2::new(p.x ^ seed as i32, p.y.wrapping_mul(31) ^ p.z.wrapping_mul(977)));
     h as f32 / u32::MAX as f32
 }

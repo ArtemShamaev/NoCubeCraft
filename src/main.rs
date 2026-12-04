@@ -10,9 +10,12 @@ mod console;
 mod containers;
 mod crafting;
 mod credits;
+#[cfg(debug_assertions)]
+mod devtools;
 mod drops;
 mod effects;
 mod embedded;
+mod explosions;
 mod falling;
 mod goals;
 mod hands;
@@ -26,6 +29,7 @@ mod menus;
 mod mobs;
 mod net;
 mod player;
+mod portals;
 mod props;
 mod save;
 mod settings;
@@ -75,11 +79,8 @@ pub enum Mode {
     Console,
     /// In bed, waiting for everyone else to lie down too.
     Sleeping,
-    /// At a village's market.
+    /// Trading with a villager.
     Trade,
-    /// The Warden has fallen: the credits roll, then the game is won.
-    Credits,
-    Victory,
 }
 
 /// Creative mode: flying, endless blocks, instant digging, no harm.
@@ -87,8 +88,8 @@ pub enum Mode {
 pub struct Creative(pub bool);
 
 fn main() {
-    App::new()
-        .register_asset_source(AssetSourceId::Default, embedded::source())
+    let mut app = App::new();
+    app.register_asset_source(AssetSourceId::Default, embedded::source())
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(Window { title: "NoCubeCraft".into(), ..default() }),
@@ -134,6 +135,14 @@ fn main() {
             avatars::AvatarsPlugin,
             beds::BedsPlugin,
         ))
-        .add_plugins((villages::VillagesPlugin, villagers::VillagersPlugin, trade::TradePlugin))
-        .run();
+        .add_plugins((
+            villages::VillagesPlugin,
+            villagers::VillagersPlugin,
+            trade::TradePlugin,
+            portals::PortalsPlugin,
+            explosions::ExplosionsPlugin,
+        ));
+    #[cfg(debug_assertions)]
+    app.add_plugins(devtools::DevtoolsPlugin);
+    app.run();
 }

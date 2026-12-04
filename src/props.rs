@@ -1,4 +1,4 @@
-//! Objects placed in the world: furnaces, torches, beds and crops.
+//! Objects placed in the world: furnaces, torches, beds, crops and dynamite.
 
 use avian3d::prelude::*;
 use bevy::{
@@ -17,8 +17,11 @@ use crate::{
     body::Layer,
     containers::{ChestState, FurnaceState},
     drops::Drop,
+    explosions::Explode,
+    falling::Removed,
     items::{Item, PropKind, Stack},
     sound::{PlaySound, Sfx},
+    terrain::{CELL, Terrain},
 };
 
 /// Seconds for wheat to grow from seed to harvest.
@@ -26,6 +29,9 @@ pub const WHEAT_GROW_SECS: f32 = 90.0;
 const WHEAT_STAGES: usize = 4;
 /// Torches keep zombies from appearing this close.
 pub const TORCH_SAFE_RADIUS: f32 = 12.0;
+/// Seconds from lighting dynamite to the bang, and how big the bang is.
+const FUSE_SECS: f32 = 4.0;
+const TNT_BLAST: f32 = 3.0;
 
 pub struct PropsPlugin;
 
@@ -36,14 +42,18 @@ impl Plugin for PropsPlugin {
             .replicate::<Prop>()
             .replicate::<Crop>()
             .replicate::<Lid>()
+            .replicate::<Lit>()
             .add_mapped_client_message::<Peek>(Channel::Ordered)
+            .add_mapped_client_message::<Ignite>(Channel::Ordered)
             .add_observer(dress)
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (place, break_props, peek, grow).run_if(in_state(AppState::Game)).run_if(crate::net::authority),
+                (place, break_props, peek, grow, pop_off, ignite, burn_fuses)
+                    .run_if(in_state(AppState::Game))
+                    .run_if(crate::net::authority),
             )
-            .add_systems(Update, (show_crops, swing_lids).run_if(in_state(AppState::Game)));
+            .add_systems(Update, (show_crops, swing_lids, flash_fuses).run_if(in_state(AppState::Game)));
     }
 }
 
@@ -65,6 +75,85 @@ pub struct Break(pub Entity);
 impl MapEntities for Break {
     fn map_entities<M: EntityMapper>(&mut self, mapper: &mut M) {
         self.0 = mapper.get_mapped(self.0);
+    }
+}
+
+/// Flint and steel set to dynamite.
+#[derive(Message, Serialize, Deserialize, Clone, Copy)]
+pub struct Ignite(pub Entity);
+
+impl MapEntities for Ignite {
+    fn map_entities<M: EntityMapper>(&mut self, mapper: &mut M) {
+        self.0 = mapper.get_mapped(self.0);
+    }
+}
+
+/// Lit dynamite: seconds left until it goes off.
+#[derive(Component, Serialize, Deserialize)]
+pub struct Lit(f32);
+
+fn ignite(
+    mut commands: Commands,
+    mut lit: MessageReader<FromClient<Ignite>>,
+    tnt: Query<&Prop, Without<Lit>>,
+    mut sounds: MessageWriter<PlaySound>,
+    at: Query<&Transform>,
+) {
+    for Ignite(entity) in lit.read().map(|i| i.message) {
+        if tnt.get(entity).is_ok_and(|p| p.0 == PropKind::Tnt) {
+            commands.entity(entity).insert(Lit(FUSE_SECS));
+            if let Ok(t) = at.get(entity) {
+                sounds.write(PlaySound::at(Sfx::Fuse, t.translation));
+            }
+        }
+    }
+}
+
+fn burn_fuses(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut fuses: Query<(Entity, &mut Lit, &Transform)>,
+    mut explode: MessageWriter<Explode>,
+) {
+    for (entity, mut lit, transform) in &mut fuses {
+        lit.0 -= time.delta_secs();
+        if lit.0 <= 0.0 {
+            commands.entity(entity).despawn();
+            explode.write(Explode { at: transform.translation + Vec3::Y * 0.4, radius: TNT_BLAST });
+        }
+    }
+}
+
+/// Lit dynamite swells and blinks.
+fn flash_fuses(time: Res<Time>, fuses: Query<&Children, With<Lit>>, mut parts: Query<&mut Transform>) {
+    let pulse = 1.0 + 0.08 * (time.elapsed_secs() * 14.0).sin().max(0.0);
+    for children in &fuses {
+        for child in children {
+            if let Ok(mut t) = parts.get_mut(*child) {
+                t.scale = Vec3::splat(0.8 * pulse);
+            }
+        }
+    }
+}
+
+/// Torches and crops come off when what they stand on is dug away.
+fn pop_off(
+    mut removed: MessageReader<Removed>,
+    terrain: Res<Terrain>,
+    props: Query<(Entity, &Prop, &Transform)>,
+    mut breaks: MessageWriter<Break>,
+) {
+    if removed.read().count() == 0 {
+        return;
+    }
+    for (entity, prop, transform) in &props {
+        if !matches!(prop.0, PropKind::Torch | PropKind::Wheat) {
+            continue;
+        }
+        let under = ((transform.translation - Vec3::Y * 0.1) / CELL).floor().as_ivec3();
+        if terrain.block(under).is_air() {
+            breaks.write(Break(entity));
+        }
     }
 }
 
@@ -153,6 +242,7 @@ fn break_props(
             PropKind::Wheat => &[(Item::Seeds, 1)],
             PropKind::CraftingTable => &[(Item::CraftingTable, 1)],
             PropKind::Chest => &[(Item::Chest, 1)],
+            PropKind::Tnt => &[(Item::Tnt, 1)],
         };
         let at = transform.translation + Vec3::Y * 0.3;
         // Whatever was inside spills out.
@@ -186,6 +276,8 @@ pub struct PropAssets {
     dark: Handle<StandardMaterial>,
     glow: Handle<StandardMaterial>,
     wood: Handle<StandardMaterial>,
+    tnt: Handle<StandardMaterial>,
+    paper: Handle<StandardMaterial>,
     cube: Handle<Mesh>,
     stick: Handle<Mesh>,
     flame: Handle<Mesh>,
@@ -215,6 +307,8 @@ fn setup(
     let stone = color(0.42, 0.41, 0.40);
     let dark = color(0.05, 0.04, 0.04);
     let wood = color(0.55, 0.38, 0.22);
+    let tnt = color(0.75, 0.12, 0.08);
+    let paper = color(0.92, 0.9, 0.84);
     let wheat_colors = [(0.30, 0.55, 0.18), (0.42, 0.60, 0.20), (0.62, 0.62, 0.22), (0.86, 0.72, 0.30)];
     let wheat = wheat_colors.map(|(r, g, b)| {
         materials.add(StandardMaterial {
@@ -235,6 +329,8 @@ fn setup(
         dark,
         glow,
         wood,
+        tnt,
+        paper,
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         stick: meshes.add(Cylinder::new(0.04, 0.6).mesh().resolution(6)),
         flame: meshes.add(Sphere::new(0.08).mesh().ico(1).expect("small subdivision count")),
@@ -332,6 +428,16 @@ fn dress(add: On<Add<Prop>>, mut commands: Commands, props: Query<(&Prop, Option
                     }
                 },
             );
+        }
+        PropKind::Tnt => {
+            entity.insert(Collider::compound(vec![(Vec3::Y * 0.4, Quat::IDENTITY, Collider::cuboid(0.8, 0.8, 0.8))]));
+            entity.with_children(|p| {
+                p.spawn(cube(&assets.tnt, Vec3::splat(0.8), Vec3::Y * 0.4)).with_child(cube(
+                    &assets.paper,
+                    Vec3::new(1.02, 0.36, 1.02),
+                    Vec3::ZERO,
+                ));
+            });
         }
         PropKind::Wheat => {
             let stage = crop.map_or(0, |c| c.stage);

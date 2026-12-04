@@ -61,18 +61,20 @@ pub fn layer(material: Material) -> u32 {
         | Material::CoalOre
         | Material::IronOre
         | Material::DiamondOre
-        | Material::Shardstone
-        | Material::Core => 2,
-        Material::Sand => 3,
+        | Material::EmeraldOre
+        | Material::Netherrack
+        | Material::Obsidian
+        | Material::Bedrock => 2,
+        Material::Sand | Material::SoulSand | Material::Glowstone => 3,
         Material::Planks | Material::Brace | Material::Cache => 4,
         Material::Wood => 5,
         Material::Leaves => 6,
         Material::Snow => 7,
-        Material::Bricks | Material::Activator | Material::Altar => 8,
+        Material::Bricks | Material::Activator => 8,
         Material::Sandstone => SANDSTONE_LAYER,
-        Material::Gravel => 10,
+        Material::Gravel | Material::Cobblestone => 10,
         Material::Clay => 11,
-        Material::Ice | Material::Rift => 12,
+        Material::Ice => 12,
         Material::Cactus => 13,
     }
 }

@@ -56,10 +56,13 @@ pub fn albedo(material: Material) -> [f32; 3] {
         Material::Cactus => [0.05, 0.14, 0.02],
         Material::Brace => [0.17, 0.08, 0.035],
         Material::Activator => [0.15, 0.27, 0.25],
-        Material::Shardstone => [0.12, 0.07, 0.15],
-        Material::Core => [0.2, 0.6, 0.65],
-        Material::Rift => [0.35, 0.15, 0.6],
+        Material::Netherrack => [0.2, 0.06, 0.05],
+        Material::Glowstone => [0.6, 0.42, 0.12],
+        Material::Obsidian => [0.025, 0.018, 0.04],
         Material::Cache => [0.45, 0.3, 0.08],
-        Material::Altar => [0.4, 0.3, 0.5],
+        Material::SoulSand => [0.12, 0.08, 0.05],
+        Material::Bedrock => [0.03, 0.03, 0.03],
+        Material::EmeraldOre => [0.08, 0.09, 0.07],
+        Material::Cobblestone => [0.1, 0.1, 0.1],
     }
 }

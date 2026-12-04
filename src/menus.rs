@@ -3,8 +3,10 @@
 use bevy::prelude::*;
 
 use crate::{
-    AppState, MenuPage, Mode,
+    AppState, Creative, MenuPage, Mode,
     body::Body,
+    drops::Drop,
+    items::Inventory,
     player::{Player, Spawning},
     save,
     settings::Settings,
@@ -32,8 +34,7 @@ impl Plugin for MenusPlugin {
                 spawn_settings(commands, settings, DespawnOnExit(Mode::Settings))
             })
             .add_systems(OnEnter(Mode::Paused), spawn_pause)
-            .add_systems(OnEnter(Mode::Dead), spawn_death)
-            .add_systems(OnEnter(Mode::Victory), spawn_victory)
+            .add_systems(OnEnter(Mode::Dead), (spawn_death, drop_everything))
             .add_systems(OnEnter(AppState::Game), spawn_loading)
             .add_systems(Update, (pause_time, hide_loading))
             .add_systems(Update, back_on_escape)
@@ -93,8 +94,7 @@ fn pause_time(
     client: Res<State<bevy_replicon::prelude::ClientState>>,
 ) {
     let alone = *server == bevy_replicon::prelude::ServerState::Stopped && !crate::net::is_guest(&client);
-    let paused =
-        alone && mode.is_some_and(|m| matches!(**m, Mode::Paused | Mode::Settings | Mode::Credits | Mode::Victory));
+    let paused = alone && mode.is_some_and(|m| matches!(**m, Mode::Paused | Mode::Settings));
     if paused != time.is_paused() {
         if paused { time.pause() } else { time.unpause() }
     }
@@ -523,33 +523,31 @@ fn spawn_death(mut commands: Commands) {
     commands.entity(again).observe(|_: On<PointerClick>, mut commands: Commands| commands.run_system_cached(respawn));
 }
 
-fn spawn_victory(mut commands: Commands) {
-    let screen = ui::screen(&mut commands, DespawnOnExit(Mode::Victory), Color::srgba(0.12, 0.04, 0.22, 0.7));
-    ui::title(&mut commands, screen, "Игра пройдена!", 52.0);
-    let text = "Страж Осколков повержен, его сердце — ваше.\nМир остаётся с вами: стройте, исследуйте, живите дальше.";
-    let label = ui::label(&mut commands, screen, text, 19.0, Color::srgba(1.0, 0.95, 1.0, 0.85));
-    commands.entity(label).insert(TextLayout::justify(Justify::Center));
-    let panel = ui::panel(&mut commands, screen, 320.0);
-    let resume = ui::button(&mut commands, panel, "Продолжить");
-    commands.entity(resume).observe(|_: On<PointerClick>, mut mode: ResMut<NextState<Mode>>| mode.set(Mode::Playing));
-    let credits = ui::button(&mut commands, panel, "Титры");
-    commands.entity(credits).observe(|_: On<PointerClick>, mut mode: ResMut<NextState<Mode>>| mode.set(Mode::Credits));
-    let to_menu = ui::button(&mut commands, panel, "Сохранить и выйти в меню");
-    commands.entity(to_menu).observe(
-        |_: On<PointerClick>, mut commands: Commands, mut state: ResMut<NextState<AppState>>| {
-            commands.run_system_cached(save::save_now);
-            state.set(AppState::Menu);
-        },
-    );
-}
-
 fn respawn_on_enter(keys: Res<ButtonInput<KeyCode>>, mut commands: Commands) {
     if keys.just_pressed(KeyCode::Enter) {
         commands.run_system_cached(respawn);
     }
 }
 
-/// Back to the spawn point with full health; the inventory is kept.
+/// Death leaves everything carried lying where it happened, as in Minecraft.
+fn drop_everything(
+    creative: Res<Creative>,
+    mut inventory: ResMut<Inventory>,
+    player: Single<&Transform, With<Player>>,
+    mut drops: MessageWriter<Drop>,
+) {
+    if creative.0 {
+        return;
+    }
+    let at = player.translation + Vec3::Y;
+    for (i, slot) in inventory.slots.iter_mut().enumerate() {
+        if let Some(stack) = slot.take() {
+            drops.write(Drop { stack, ..Drop::pop(stack.item, stack.count, at, i as u32 ^ at.x.to_bits()) });
+        }
+    }
+}
+
+/// Back to the spawn point with full health.
 fn respawn(
     mut commands: Commands,
     mut vitals: ResMut<Vitals>,

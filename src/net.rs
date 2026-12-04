@@ -42,7 +42,7 @@ const DISCOVERY_PORT: u16 = PORT + 1;
 const PROBE: &[u8] = b"NOCUBECRAFT?";
 const ANSWER: &[u8] = b"NOCUBECRAFT!";
 /// Players with different versions of the game can't play together.
-const PROTOCOL: u64 = 3;
+const PROTOCOL: u64 = 4;
 const MAX_GUESTS: usize = 7;
 const POSE_SECS: f32 = 0.05;
 const TIME_SYNC_SECS: f32 = 2.0;
@@ -72,6 +72,13 @@ impl Plugin for NetPlugin {
             .add_systems(Update, (enter_world, search).run_if(in_state(AppState::Menu)))
             .add_systems(Update, answer_probes.run_if(resource_exists::<Beacon>))
             .add_systems(OnExit(AppState::Game), close)
+            .add_systems(
+                Update,
+                forget_edits
+                    .run_if(resource_exists::<Terrain>)
+                    .run_if(in_state(ServerState::Stopped))
+                    .run_if(in_state(ClientState::Disconnected)),
+            )
             .add_systems(
                 Update,
                 (send_edits, (greet, take_requests, move_avatars, host_avatar, sync_time, keep_guests))
@@ -116,6 +123,8 @@ pub struct Look {
     pub skin: u8,
     pub held: Option<Item>,
     pub asleep: bool,
+    /// Dead and waiting to respawn: lying down, picking nothing up.
+    pub dead: bool,
 }
 
 impl Look {
@@ -124,6 +133,7 @@ impl Look {
             skin: settings.skin,
             held: inventory.selected().map(|s| s.item),
             asleep: mode.is_some_and(|m| **m == Mode::Sleeping),
+            dead: mode.is_some_and(|m| **m == Mode::Dead),
         }
     }
 }
@@ -240,10 +250,10 @@ pub fn local_ip() -> Option<IpAddr> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     // A VPN may route internet traffic through a different interface than the home network.
     #[cfg(target_os = "linux")]
-    if let Some((gateway, _)) = linux_lan_route() {
-        if socket.connect((gateway, 80)).is_ok() {
-            return Some(socket.local_addr().ok()?.ip());
-        }
+    if let Some((gateway, _)) = linux_lan_route()
+        && socket.connect((gateway, 80)).is_ok()
+    {
+        return Some(socket.local_addr().ok()?.ip());
     }
     // Connecting a UDP socket sends nothing; it only picks the outgoing interface.
     socket.connect((Ipv4Addr::new(8, 8, 8, 8), 80)).ok()?;
@@ -454,6 +464,11 @@ fn forget_guest(remove: On<Remove<GuestOf>>, mut commands: Commands, guests: Que
         info!("{} left", guest.name);
         commands.entity(guest.avatar).try_despawn();
     }
+}
+
+/// Alone in a world, nobody needs to hear of its edits: the journal would only grow.
+fn forget_edits(mut terrain: ResMut<Terrain>) {
+    terrain.bypass_change_detection().take_journal();
 }
 
 /// Edits made here go to everyone else.

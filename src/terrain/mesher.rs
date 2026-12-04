@@ -26,10 +26,13 @@ fn base_tint(material: Material, glued: bool) -> [f32; 3] {
         Material::Sandstone => [1.6, 1.2, 0.75],
         Material::Brace => [2.2, 1.9, 1.5],
         Material::Activator => [0.7, 1.5, 2.0],
-        Material::Shardstone | Material::Core => [1.5, 0.95, 2.1],
-        Material::Rift => [1.4, 0.6, 2.4],
+        Material::Netherrack => [2.6, 0.85, 0.8],
+        Material::Glowstone => [1.4, 1.15, 0.6],
+        Material::Obsidian => [0.32, 0.24, 0.55],
+        Material::SoulSand => [0.42, 0.33, 0.3],
+        Material::Bedrock => [0.42, 0.42, 0.45],
+        Material::Cobblestone => [0.5, 0.56, 0.85],
         Material::Cache => [2.0, 1.5, 0.6],
-        Material::Altar => [2.2, 1.6, 2.6],
         _ => [1.0; 3],
     };
     if glued { [r * 0.8, g * 1.25, b * 0.7] } else { [r, g, b] }
@@ -44,7 +47,8 @@ pub struct ChunkMesh {
     /// Normal of the surface smoothed over about a metre, ignoring individual blocks. Far away
     /// the shader lights with this, so terraces of small blocks read as gentle slopes.
     pub smooth: Vec<[f32; 3]>,
-    /// Texture layer, and a surface code: 0 plain, 1 coal, 2 iron, -1 skirt.
+    /// Texture layer, and a surface code: 0 plain, 1 coal, 2 iron, 3 diamond, 4 glowstone,
+    /// 5 emerald, -1 skirt.
     pub ore: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
@@ -269,7 +273,8 @@ fn ore_weights(material: Material) -> [f32; 2] {
         Material::CoalOre => 1.0,
         Material::IronOre => 2.0,
         Material::DiamondOre => 3.0,
-        Material::Core | Material::Rift | Material::Altar => 4.0,
+        Material::Glowstone => 4.0,
+        Material::EmeraldOre => 5.0,
         _ => 0.0,
     };
     [layer(material) as f32, code]

@@ -14,7 +14,8 @@ const TEXTURE_SPAN: f32 = 2.0;
 const DIRT_LAYER: i32 = 1;
 const COAL: vec3<f32> = vec3(0.012, 0.012, 0.014);
 const DIAMOND: vec3<f32> = vec3(0.25, 0.85, 0.9);
-const GLOW: vec3<f32> = vec3(0.6, 2.4, 3.0);
+const GLOW: vec3<f32> = vec3(3.2, 2.2, 0.8);
+const EMERALD: vec3<f32> = vec3(0.05, 0.75, 0.25);
 const IRON: vec3<f32> = vec3(0.45, 0.20, 0.09);
 
 fn hash(p: vec3<i32>) -> f32 {
@@ -122,14 +123,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let ao = mix(in.color.a, 1.0, far * 0.85);
     var color = albedo * in.color.rgb * ao * (0.86 + 0.24 * patches) * mix(1.0, 0.93 + 0.14 * tint, near);
 
-    if code > 0.5 {
+    if code > 3.5 && code < 4.5 {
+        // Glowstone shines by itself, brighter in its crystals.
+        let fleck = noise(p * 6.0);
+        pbr_input.material.emissive = vec4(GLOW * (0.8 + 1.4 * fleck), 1.0);
+    } else if code > 0.5 {
         let fleck = step(0.6, noise(p * 6.0));
-        let ore = select(select(COAL, IRON, code > 1.5), DIAMOND, code > 2.5);
+        let ore = select(select(select(COAL, IRON, code > 1.5), DIAMOND, code > 2.5), EMERALD, code > 4.5);
         color = mix(color, ore, fleck * 0.85);
-        // Shard cores and rifts glow from within.
-        if code > 3.5 {
-            pbr_input.material.emissive = vec4(GLOW * (0.15 + fleck), 1.0);
-        }
     }
     pbr_input.material.base_color = vec4(color, 1.0);
     pbr_input.material.perceptual_roughness = mix(rough_ao.r, 0.9, far);

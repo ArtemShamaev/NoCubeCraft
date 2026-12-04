@@ -5,13 +5,13 @@ use bevy::prelude::*;
 
 use crate::{
     AppState,
-    terrain::{CELL, SHARDS_Y, Shape, Terrain},
+    terrain::{CELL, Material, Shape, Terrain},
 };
 
 const GROUND_ACCELERATION: f32 = 14.0;
 const AIR_ACCELERATION: f32 = 2.0;
 const WATER_ACCELERATION: f32 = 4.0;
-const GRAVITY: f32 = 24.0;
+pub const GRAVITY: f32 = 24.0;
 /// Clears 1.25 m, a block and a bit.
 const JUMP_SPEED: f32 = 7.75;
 /// Sneaking never steps off a drop deeper than this.
@@ -22,6 +22,10 @@ const MIN_GROUND_NORMAL_Y: f32 = 0.64;
 /// How far down we look for ground to stick to while walking downhill.
 const GROUND_SNAP: f32 = 0.4;
 const SWIM_SPEED_FACTOR: f32 = 0.55;
+/// Lava is thick: wading through it is slower still, and sinking too.
+const LAVA_SPEED_FACTOR: f32 = 0.3;
+/// Soul sand holds the feet back.
+const SOUL_SAND_FACTOR: f32 = 0.45;
 const SINK_SPEED: f32 = 1.2;
 const SWIM_UP_SPEED: f32 = 3.5;
 /// How quickly vertical speed in water settles to sinking or swimming up.
@@ -75,6 +79,8 @@ pub struct Body {
     pub velocity: Vec3,
     pub ground_normal: Option<Vec3>,
     pub in_water: bool,
+    /// In lava (which also counts as `in_water` for swimming).
+    pub in_lava: bool,
     /// Downward speed on landing this frame, zero otherwise.
     pub impact: f32,
     /// Fastest downward speed since leaving the ground.
@@ -95,6 +101,7 @@ impl Body {
             velocity: Vec3::ZERO,
             ground_normal: None,
             in_water: false,
+            in_lava: false,
             impact: 0.0,
             fall_speed: 0.0,
         }
@@ -149,24 +156,31 @@ fn move_bodies(
             body.fall_speed = 0.0;
             body.impact = 0.0;
             body.in_water = false;
+            body.in_lava = false;
             continue;
         }
-        body.in_water = terrain.is_water(transform.translation + offset);
+        let middle = transform.translation + Vec3::Y * offset.y.min(0.6);
+        body.in_lava = terrain.is_lava(middle);
+        body.in_water = body.in_lava || terrain.is_water(transform.translation + offset);
         body.impact = 0.0;
         let was_grounded = body.ground_normal.is_some();
 
+        let on_soul_sand = was_grounded
+            && terrain.block(((transform.translation - Vec3::Y * 0.1) / CELL).floor().as_ivec3()).material
+                == Material::SoulSand;
         let (wish, acceleration) = match (body.in_water, was_grounded) {
+            (true, _) if body.in_lava => (body.wish * LAVA_SPEED_FACTOR, WATER_ACCELERATION),
             (true, _) => (body.wish * SWIM_SPEED_FACTOR, WATER_ACCELERATION),
+            (false, true) if on_soul_sand => (body.wish * SOUL_SAND_FACTOR, GROUND_ACCELERATION),
             (false, true) => (body.wish, GROUND_ACCELERATION),
             (false, false) => (body.wish, AIR_ACCELERATION),
         };
         let horizontal = body.velocity.with_y(0.0).lerp(wish, 1.0 - (-acceleration * dt).exp());
 
-        // The Shards pull only gently.
-        let gravity = if transform.translation.y > SHARDS_Y - 500.0 { GRAVITY * 0.45 } else { GRAVITY };
         let jumped = was_grounded && body.jump && !body.in_water;
         let mut velocity = if body.in_water {
-            let target = if body.jump { SWIM_UP_SPEED } else { -SINK_SPEED };
+            let thick = if body.in_lava { 0.5 } else { 1.0 };
+            let target = if body.jump { SWIM_UP_SPEED * thick } else { -SINK_SPEED * thick };
             horizontal.with_y(body.velocity.y.lerp(target, 1.0 - (-WATER_DRAG * dt).exp()))
         } else {
             match body.ground_normal {
@@ -176,7 +190,7 @@ fn move_bodies(
                     let along = horizontal - normal * horizontal.dot(normal);
                     along.normalize_or_zero() * horizontal.length()
                 }
-                None => horizontal.with_y((body.velocity.y - gravity * dt).max(-MAX_FALL_SPEED)),
+                None => horizontal.with_y((body.velocity.y - GRAVITY * dt).max(-MAX_FALL_SPEED)),
             }
         };
         body.fall_speed = body.fall_speed.max(-velocity.y);

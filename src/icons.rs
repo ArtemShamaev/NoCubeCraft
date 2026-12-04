@@ -137,15 +137,61 @@ fn paint(c: &mut Canvas, item: Item) {
             c.shape(|p| p.distance(Vec2::splat(0.5)) - 0.16, [0.3, 0.95, 1.0]);
             c.shape(|p| p.distance(Vec2::splat(0.5)) - 0.07, [0.9, 1.0, 1.0]);
         }
-        Item::Shardstone => c.lump([0.55, 0.38, 0.72], 0.18),
-        Item::Core => {
-            c.shape(|p| rotated_square(p, Vec2::splat(0.5), 0.3), [0.35, 0.95, 1.0]);
-            c.shape(|p| p.distance(Vec2::splat(0.5)) - 0.1, [0.95, 1.0, 1.0]);
+        Item::Netherrack => {
+            c.lump([0.45, 0.13, 0.12], 0.25);
+            c.speckle([0.28, 0.06, 0.06], 0.75);
         }
-        Item::Rift => {
-            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.36), 0.05), [0.25, 0.12, 0.35]);
-            c.shape(|p| ((p - Vec2::splat(0.5)) / Vec2::new(0.14, 0.3)).length() - 1.0, [0.75, 0.4, 1.0]);
-            c.shape(|p| ((p - Vec2::splat(0.5)) / Vec2::new(0.05, 0.18)).length() - 1.0, [1.0, 0.9, 1.0]);
+        Item::SoulSand => {
+            c.lump([0.33, 0.24, 0.18], 0.2);
+            c.speckle([0.18, 0.12, 0.09], 0.7);
+        }
+        Item::Glowstone => {
+            c.lump([0.95, 0.75, 0.35], 0.2);
+            c.speckle([1.0, 0.95, 0.7], 0.75);
+        }
+        Item::Obsidian => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.34), 0.04), [0.08, 0.05, 0.14]);
+            c.speckle([0.3, 0.18, 0.45], 0.8);
+        }
+        Item::Bedrock => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.34), 0.04), [0.25, 0.25, 0.26]);
+            c.speckle([0.08, 0.08, 0.08], 0.55);
+        }
+        Item::Cobblestone => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.34), 0.04), [0.5, 0.5, 0.52]);
+            for (x, y, r) in [(0.36, 0.36, 0.1), (0.62, 0.4, 0.11), (0.42, 0.64, 0.12), (0.66, 0.66, 0.08)] {
+                c.shape(|p| (p.distance(Vec2::new(x, y)) - r).abs() - 0.012, [0.3, 0.3, 0.32]);
+            }
+        }
+        Item::Emerald => {
+            c.shape(|p| ((p - Vec2::splat(0.5)).abs() / Vec2::new(0.2, 0.3)).element_sum() - 1.0, [0.15, 0.8, 0.35]);
+            c.shape(
+                |p| ((p - Vec2::new(0.46, 0.42)).abs() / Vec2::new(0.06, 0.1)).element_sum() - 1.0,
+                [0.7, 1.0, 0.8],
+            );
+        }
+        Item::Flint => {
+            c.shape(|p| rotated_square(p, Vec2::new(0.5, 0.52), 0.26).max(p.y - 0.72), [0.18, 0.18, 0.2]);
+            c.shape(|p| rotated_square(p, Vec2::new(0.46, 0.44), 0.07), [0.45, 0.45, 0.5]);
+        }
+        Item::FlintAndSteel => {
+            c.shape(|p| (p.distance(Vec2::new(0.4, 0.42)) - 0.2).abs() - 0.045, IRON);
+            c.shape(|p| rotated_square(p, Vec2::new(0.66, 0.68), 0.16), [0.2, 0.2, 0.22]);
+        }
+        Item::RottenFlesh => {
+            c.shape(|p| ((p - Vec2::new(0.5, 0.52)) / Vec2::new(0.32, 0.22)).length() - 1.0, [0.55, 0.35, 0.25]);
+            c.speckle([0.35, 0.45, 0.2], 0.6);
+        }
+        Item::Gunpowder => {
+            for (x, y, r) in [(0.4, 0.58, 0.16), (0.6, 0.6, 0.15), (0.5, 0.44, 0.15)] {
+                c.shape(|p| p.distance(Vec2::new(x, y)) - r, [0.38, 0.38, 0.38]);
+            }
+            c.speckle([0.2, 0.2, 0.2], 0.6);
+        }
+        Item::Tnt => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.34), 0.04), [0.8, 0.15, 0.1]);
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::new(0.35, 0.09), 0.01), [0.92, 0.9, 0.85]);
+            c.shape(|p| segment(p, Vec2::new(0.5, 0.16), Vec2::new(0.56, 0.06)) - 0.02, [0.3, 0.3, 0.3]);
         }
         Item::Bow => {
             let center = Vec2::new(0.26, 0.74);
@@ -180,23 +226,6 @@ fn paint(c: &mut Canvas, item: Item) {
                 [0.95, 0.95, 0.95],
             );
             c.shape(|p| segment(p, Vec2::new(0.24, 0.76), Vec2::new(0.7, 0.3)) - 0.012, [0.6, 0.6, 0.6]);
-        }
-        Item::Coin => {
-            c.shape(|p| p.distance(Vec2::splat(0.5)) - 0.3, [0.95, 0.75, 0.25]);
-            c.shape(|p| (p.distance(Vec2::splat(0.5)) - 0.21).abs() - 0.02, [0.75, 0.55, 0.15]);
-            c.shape(|p| segment(p, Vec2::new(0.5, 0.38), Vec2::new(0.5, 0.62)) - 0.04, [0.75, 0.55, 0.15]);
-        }
-        Item::Heart => {
-            c.shape(
-                |p| {
-                    let q = p - Vec2::new(0.5, 0.48);
-                    let lobes =
-                        (q - Vec2::new(-0.12, -0.08)).length().min((q - Vec2::new(0.12, -0.08)).length()) - 0.15;
-                    lobes.min(rotated_square(p, Vec2::new(0.5, 0.52), 0.26))
-                },
-                [0.75, 0.35, 1.0],
-            );
-            c.shape(|p| p.distance(Vec2::new(0.42, 0.4)) - 0.05, [1.0, 0.9, 1.0]);
         }
         Item::Cactus => {
             c.shape(|p| rounded_box(p, Vec2::new(0.5, 0.55), Vec2::new(0.14, 0.32), 0.1), [0.25, 0.55, 0.2]);

@@ -1,8 +1,8 @@
-//! End credits: they roll after the Warden falls, and from the title screen.
+//! Credits, rolling from the title screen.
 
 use bevy::prelude::*;
 
-use crate::{MenuPage, Mode};
+use crate::MenuPage;
 
 /// Pixels per second the credits rise.
 const SPEED: f32 = 45.0;
@@ -11,11 +11,10 @@ pub struct CreditsPlugin;
 
 impl Plugin for CreditsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(Mode::Credits), |commands: Commands| spawn(commands, DespawnOnExit(Mode::Credits)))
-            .add_systems(OnEnter(MenuPage::Credits), |commands: Commands| {
-                spawn(commands, DespawnOnExit(MenuPage::Credits))
-            })
-            .add_systems(Update, roll);
+        app.add_systems(OnEnter(MenuPage::Credits), |commands: Commands| {
+            spawn(commands, DespawnOnExit(MenuPage::Credits))
+        })
+        .add_systems(Update, roll);
     }
 }
 
@@ -27,7 +26,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("Звуки", &["Kenney", "Vinrax — свинья (CC-BY 3.0)", "bonebrah, qubodup и другие авторы OpenGameArt"]),
     ("Шрифт", &["DejaVu Fonts"]),
     ("Движок", &["Bevy", "Avian Physics"]),
-    ("Спасибо", &["Вам — за то, что дошли до конца"]),
+    ("Спасибо", &["Вам — за то, что играете"]),
 ];
 
 /// The rolling column, and how far it has risen.
@@ -93,8 +92,6 @@ fn roll(
     keys: Res<ButtonInput<KeyCode>>,
     window: Single<&Window>,
     mut rolls: Query<(&mut Roll, &mut Node, &ComputedNode)>,
-    mode: Option<Res<State<Mode>>>,
-    mut next_mode: ResMut<NextState<Mode>>,
     mut next_page: ResMut<NextState<MenuPage>>,
 ) {
     let Ok((mut roll, mut node, computed)) = rolls.single_mut() else { return };
@@ -105,9 +102,5 @@ fn roll(
     if roll.0 < height + tall && !keys.just_pressed(KeyCode::Escape) {
         return;
     }
-    if mode.is_some() {
-        next_mode.set(Mode::Victory);
-    } else {
-        next_page.set(MenuPage::Main);
-    }
+    next_page.set(MenuPage::Main);
 }

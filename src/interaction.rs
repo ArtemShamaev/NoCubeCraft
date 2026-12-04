@@ -11,19 +11,20 @@ use crate::{
     containers::OpenContainer,
     drops::Drop,
     effects::Debris,
+    explosions::Explode,
     falling::{Activate, Removed},
-    goals::ALTAR_CORES,
     hud::{Progress, Toast},
     items::{HOTBAR, Inventory, Item, PropKind, Tool, ToolKind},
-    mobs::{Attack, Mob, MobKind, Order, OrderKind, Summon, rand01},
+    mobs::{Attack, Mob, MobKind, Order, OrderKind, rand01},
     player::{self, Player, PlayerCamera},
-    props::{Break, Place, Prop},
+    portals::Light,
+    props::{Break, Ignite, Place, Prop},
     sky::TimeOfDay,
     sound::{PlaySound, Sfx},
     survival::Vitals,
-    terrain::{ALTAR, Block, CELL, Material, SHARDS_Y, Shape, Terrain, TerrainChunk},
-    trade::Market,
-    villagers::VillagerOf,
+    terrain::{Block, CELL, Material, Shape, Terrain, TerrainChunk, is_nether},
+    trade::OpenTrader,
+    villagers::Trader,
 };
 
 const REACH: f32 = 5.0;
@@ -32,9 +33,17 @@ const BREAK_PROP_SECS: f32 = 0.5;
 const ATTACK_SECS: f32 = 0.45;
 /// Holding the button repeats placing (and creative digging) this often.
 const REPEAT_SECS: f32 = 0.22;
-/// Chance per grass block dug of finding seeds, and per leaf block of a stick.
+/// Chance per grass block dug of finding seeds, per leaf block of a stick, and per gravel block
+/// of flint instead of gravel.
 const SEED_CHANCE: f32 = 0.02;
 const STICK_CHANCE: f32 = 0.03;
+const FLINT_CHANCE: f32 = 0.1;
+/// Seconds of chewing before food is eaten.
+const EAT_SECS: f32 = 1.6;
+/// Uses of flint and steel before it wears out.
+const FLINT_USES: u32 = 64;
+/// How hard a bed in the Nether blows up.
+const BED_BLAST: f32 = 2.5;
 /// Zombies this close keep the player awake.
 const SLEEP_SAFE_RADIUS: f32 = 16.0;
 
@@ -144,17 +153,24 @@ fn dig_seconds(material: Material) -> f32 {
     match material {
         Material::Air => 0.0,
         Material::Leaves => 0.004,
-        Material::Grass | Material::Dirt | Material::Sand | Material::Snow | Material::Gravel | Material::Clay => 0.012,
+        Material::Grass
+        | Material::Dirt
+        | Material::Sand
+        | Material::Snow
+        | Material::Gravel
+        | Material::Clay
+        | Material::SoulSand => 0.012,
+        Material::Glowstone => 0.01,
+        Material::Netherrack => 0.025,
         Material::Cactus => 0.02,
         Material::Ice | Material::Sandstone => 0.06,
         Material::Wood | Material::Planks | Material::Brace | Material::Cache => 0.04,
         Material::Activator => 0.08,
-        Material::Stone | Material::Bricks | Material::CoalOre | Material::IronOre => 0.12,
-        Material::DiamondOre | Material::Core => 0.2,
-        Material::Shardstone => 0.1,
-        Material::Rift => 0.3,
+        Material::Stone | Material::Cobblestone | Material::Bricks | Material::CoalOre | Material::IronOre => 0.12,
+        Material::DiamondOre | Material::EmeraldOre => 0.2,
+        Material::Obsidian => 1.1,
         // Never dug: see `primary`.
-        Material::Altar => 1.0,
+        Material::Bedrock => 1.0,
     }
 }
 
@@ -168,10 +184,12 @@ fn tool_for(material: Material) -> ToolKind {
         | Material::Sandstone
         | Material::Ice
         | Material::Activator
-        | Material::Shardstone
-        | Material::Core
-        | Material::Rift
-        | Material::Altar => ToolKind::Pickaxe,
+        | Material::Netherrack
+        | Material::Glowstone
+        | Material::Obsidian
+        | Material::Bedrock
+        | Material::Cobblestone
+        | Material::EmeraldOre => ToolKind::Pickaxe,
         Material::Wood | Material::Planks | Material::Leaves | Material::Cactus | Material::Brace | Material::Cache => {
             ToolKind::Axe
         }
@@ -277,8 +295,11 @@ fn primary(
     *attack_cooldown -= dt;
     work.repeat -= dt;
     if !mouse.pressed(MouseButton::Left) || !player::cursor_grabbed(&cursor) {
+        // Only what digging showed; the bar may be counting something else, like eating.
+        if work.key.is_some() {
+            progress.0 = None;
+        }
         *work = Work::default();
-        progress.0 = None;
         return;
     }
     let tool = inventory.selected_tool();
@@ -319,8 +340,8 @@ fn primary(
         Target::Block { cell, .. } => {
             let size = tool_settings.size;
             let mut region = dig_region(&terrain, cell, size);
-            // The altar stays, whatever is done to it.
-            region.retain(|(_, b)| b.material != Material::Altar);
+            // The bottom of the world stays, whatever is done to it.
+            region.retain(|(_, b)| b.material != Material::Bedrock);
             if region.is_empty() {
                 return;
             }
@@ -371,16 +392,20 @@ fn dig(
     let mut lost_ore = None;
     for (cell, block) in region {
         let mut add = |item: Item| add_n(item, 1);
+        let roll = chance(*cell);
         match Item::mined(block.material, pickaxe) {
+            Some(Item::Gravel) if roll < FLINT_CHANCE => add(Item::Flint),
             Some(item) => add(item),
             None => {
-                if matches!(block.material, Material::IronOre | Material::DiamondOre) {
+                if matches!(
+                    block.material,
+                    Material::IronOre | Material::DiamondOre | Material::EmeraldOre | Material::Obsidian
+                ) {
                     lost_ore = Some(block.material);
                 }
             }
         }
-        let roll = chance(*cell);
-        if block.material == Material::Grass && roll < SEED_CHANCE {
+        if block.material == Material::Grass && chance(*cell + IVec3::Y) < SEED_CHANCE {
             add(Item::Seeds);
         }
         if block.material == Material::Leaves && roll < STICK_CHANCE {
@@ -397,7 +422,8 @@ fn dig(
     inventory.wear_selected(used_tool);
     match lost_ore {
         Some(Material::IronOre) => toast.show("Железо добывается каменной киркой или лучше".into()),
-        Some(_) => toast.show("Алмазы добываются железной киркой или лучше".into()),
+        Some(Material::Obsidian) => toast.show("Обсидиан добывается только алмазной киркой".into()),
+        Some(_) => toast.show("Алмазы и изумруды добываются железной киркой или лучше".into()),
         None => {}
     }
     counts
@@ -405,12 +431,14 @@ fn dig(
 
 /// What one cell of a ruin's cache holds.
 fn loot(roll: f32) -> (Item, u32) {
-    const TABLE: [(f32, Item, u32); 7] = [
-        (0.28, Item::Arrow, 4),
-        (0.46, Item::IronIngot, 2),
-        (0.60, Item::Bone, 2),
-        (0.70, Item::Diamond, 1),
-        (0.78, Item::Bow, 1),
+    const TABLE: [(f32, Item, u32); 9] = [
+        (0.24, Item::Arrow, 4),
+        (0.40, Item::IronIngot, 2),
+        (0.52, Item::Bone, 2),
+        (0.60, Item::Diamond, 1),
+        (0.66, Item::Emerald, 1),
+        (0.72, Item::Bow, 1),
+        (0.80, Item::Gunpowder, 2),
         (0.90, Item::Bread, 2),
         (1.00, Item::Coal, 4),
     ];
@@ -458,7 +486,21 @@ fn blocks_player(cell: IVec3, feet: Vec3) -> bool {
         && hi.y > feet.y + 0.02
 }
 
-/// Right button: build, place props, eat, sleep, open the furnace.
+/// Things the right button can set off.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Uses<'w> {
+    places: MessageWriter<'w, Place>,
+    sounds: MessageWriter<'w, PlaySound>,
+    activate: MessageWriter<'w, Activate>,
+    orders: MessageWriter<'w, Order>,
+    sleep: MessageWriter<'w, Sleep>,
+    lights: MessageWriter<'w, Light>,
+    ignite: MessageWriter<'w, Ignite>,
+    explode: MessageWriter<'w, Explode>,
+    breaks: MessageWriter<'w, Break>,
+}
+
+/// Right button: build, place props, eat, sleep, open the furnace, trade, light portals.
 fn secondary(
     mut commands: Commands,
     time: Res<Time>,
@@ -467,37 +509,34 @@ fn secondary(
     aim: Res<Aim>,
     (tool, creative): (Res<BuildTool>, Res<Creative>),
     camera: Single<&GlobalTransform, With<PlayerCamera>>,
-    player: Single<(Entity, &mut Player, &mut Transform), With<Body>>,
+    player: Single<(&mut Player, &mut Transform), With<Body>>,
     mut terrain: ResMut<Terrain>,
     mut inventory: ResMut<Inventory>,
-    (mut vitals, mut toast): (ResMut<Vitals>, ResMut<Toast>),
+    (mut vitals, mut toast, mut progress): (ResMut<Vitals>, ResMut<Toast>, ResMut<Progress>),
     (time_of_day, mut mode, mut open): (Res<TimeOfDay>, ResMut<NextState<Mode>>, ResMut<OpenContainer>),
-    mut places: MessageWriter<Place>,
     props: Query<(&Prop, &Transform), Without<Player>>,
-    (mobs, traders): (Query<(&Mob, &Transform), Without<Player>>, Query<&VillagerOf>),
-    (mut repeat, mut sounds, mut activate, mut summons, mut orders, mut sleep): (
-        Local<f32>,
-        MessageWriter<PlaySound>,
-        MessageWriter<Activate>,
-        MessageWriter<Summon>,
-        MessageWriter<Order>,
-        MessageWriter<Sleep>,
-    ),
+    (mobs, traders): (Query<(&Mob, &Transform), Without<Player>>, Query<&Trader>),
+    (mut repeat, mut eating): (Local<f32>, Local<Option<f32>>),
+    mut uses: Uses,
 ) {
     *repeat -= time.delta_secs();
     let pressed = mouse.just_pressed(MouseButton::Right);
     if !mouse.pressed(MouseButton::Right) || !player::cursor_grabbed(&cursor) {
         *repeat = 0.0;
+        if eating.take().is_some() {
+            progress.0 = None;
+        }
         return;
     }
-    let (entity, mut player, mut transform) = player.into_inner();
+    let (mut player, mut transform) = player.into_inner();
     let feet = transform.translation;
     let selected = inventory.selected();
 
     if pressed {
-        // Beds and furnaces work whatever is in hand.
+        let flint = selected.is_some_and(|s| s.item == Item::FlintAndSteel);
+        // Beds, furnaces and the like work whatever is in hand.
         if let Target::Entity { entity, .. } = aim.0
-            && let Ok((prop, bed)) = props.get(entity)
+            && let Ok((prop, at)) = props.get(entity)
         {
             match prop.0 {
                 PropKind::Furnace | PropKind::CraftingTable | PropKind::Chest => {
@@ -509,6 +548,12 @@ fn secondary(
                     mode.set(Mode::Inventory);
                     return;
                 }
+                // Beds don't work in the Nether: they blow up.
+                PropKind::Bed if is_nether(at.translation) => {
+                    uses.breaks.write(Break(entity));
+                    uses.explode.write(Explode { at: at.translation + Vec3::Y * 0.3, radius: BED_BLAST });
+                    return;
+                }
                 PropKind::Bed => {
                     player.spawn = feet;
                     if !time_of_day.is_night() {
@@ -518,12 +563,17 @@ fn secondary(
                         toast.show("Рядом монстры, уснуть не получится".into());
                     } else {
                         // Lie down along the bed, on top of it.
-                        transform.translation = bed.translation + Vec3::Y * 0.42;
-                        player.yaw = bed.rotation.to_euler(EulerRot::YXZ).0;
-                        sleep.write(Sleep(true));
+                        transform.translation = at.translation + Vec3::Y * 0.42;
+                        player.yaw = at.rotation.to_euler(EulerRot::YXZ).0;
+                        uses.sleep.write(Sleep(true));
                         mode.set(Mode::Sleeping);
                         toast.show("Точка возрождения сохранена".into());
                     }
+                    return;
+                }
+                PropKind::Tnt if flint => {
+                    uses.ignite.write(Ignite(entity));
+                    wear_flint(&mut inventory, &creative);
                     return;
                 }
                 _ => {}
@@ -532,9 +582,9 @@ fn secondary(
 
         // Villagers trade.
         if let Target::Entity { entity, .. } = aim.0
-            && let Ok(of) = traders.get(entity)
+            && let Ok(trader) = traders.get(entity)
         {
-            commands.insert_resource(Market(of.0));
+            commands.insert_resource(OpenTrader(*trader));
             mode.set(Mode::Trade);
             return;
         }
@@ -544,7 +594,7 @@ fn secondary(
             && let Ok((mob, _)) = mobs.get(entity)
         {
             if mob.tame {
-                orders.write(Order { mob: entity, order: OrderKind::Sit });
+                uses.orders.write(Order { mob: entity, order: OrderKind::Sit });
                 return;
             }
             if mob.kind == MobKind::Wolf && mob.alive() && selected.is_some_and(|s| s.item == Item::Bone) {
@@ -552,43 +602,27 @@ fn secondary(
                     inventory.consume_selected(1);
                 }
                 let roll = rand01(entity.to_bits() as u32 ^ (time.elapsed_secs() * 1000.0) as u32);
-                orders.write(Order { mob: entity, order: OrderKind::Tame(roll) });
+                uses.orders.write(Order { mob: entity, order: OrderKind::Tame(roll) });
                 return;
             }
         }
 
-        if let Target::Block { cell, .. } = aim.0 {
-            match terrain.block(cell).material {
-                Material::Altar => {
-                    if mobs.iter().any(|(m, _)| m.kind == MobKind::Warden && m.alive()) {
-                        toast.show("Страж уже здесь".into());
-                    } else if !creative.0 && !inventory.remove(Item::Core, ALTAR_CORES) {
-                        toast.show(format!("Алтарю нужно {ALTAR_CORES} ядер осколка"));
-                    } else {
-                        // Beyond the altar, as seen from the way here.
-                        let at = Vec3::new(ALTAR.x, SHARDS_Y + 3.1, ALTAR.y - 5.0);
-                        summons.write(Summon { kind: MobKind::Warden, at, yaw: std::f32::consts::PI });
-                        sounds.write(PlaySound::at(Sfx::Rattle, at));
-                        toast.show("Страж Осколков пробудился!".into());
+        if let Target::Block { cell, normal, .. } = aim.0 {
+            if terrain.block(cell).material == Material::Activator {
+                uses.activate.write(Activate { cell, from: feet });
+                return;
+            }
+            if flint {
+                match crate::portals::find_frame(&terrain, cell + normal) {
+                    Some(portal) => {
+                        uses.lights.write(Light(portal));
+                        uses.sounds.write(PlaySound::at(Sfx::Fuse, (cell + normal).as_vec3() * CELL));
+                        wear_flint(&mut inventory, &creative);
                     }
-                    return;
+                    None => toast
+                        .show("Огниво зажигает портал (рамку из обсидиана, проём не меньше 1×2 м) и динамит".into()),
                 }
-                Material::Activator => {
-                    activate.write(Activate { cell, from: feet });
-                    return;
-                }
-                Material::Rift => {
-                    let (to, message) = if player::in_shards(feet) {
-                        (player.spawn, "Разлом вернул вас домой")
-                    } else {
-                        (terrain.shards_arrival(), "Осколки. Под ногами — пустота")
-                    };
-                    player::teleport(&mut commands, entity, &mut transform, to);
-                    sounds.write(PlaySound::ui(Sfx::Place));
-                    toast.show(message.into());
-                    return;
-                }
-                _ => {}
+                return;
             }
         }
 
@@ -600,14 +634,8 @@ fn secondary(
             let region = dig_region(&terrain, cell, tool.size);
             let at = (cell.as_vec3() + 0.5) * CELL;
             terrain.set_blocks(region.into_iter().map(|(c, b)| (c, Block { glued: glue, ..b })));
-            sounds.write(PlaySound::at(Sfx::DigSoft, at));
+            uses.sounds.write(PlaySound::at(Sfx::DigSoft, at));
             if glue && !creative.0 {
-                inventory.consume_selected(1);
-            }
-            return;
-        }
-        if let Some((hunger, health)) = stack.item.food() {
-            if vitals.eat(hunger, health) {
                 inventory.consume_selected(1);
             }
             return;
@@ -623,7 +651,7 @@ fn secondary(
                 toast.show("Семена сажают в землю или траву".into());
                 return;
             }
-            let solid = matches!(kind, PropKind::Furnace | PropKind::Bed);
+            let solid = matches!(kind, PropKind::Furnace | PropKind::Bed | PropKind::Tnt);
             if solid && point.with_y(feet.y).distance(feet) < player::RADIUS + 0.9 {
                 toast.show("Слишком близко к себе".into());
                 return;
@@ -632,13 +660,37 @@ fn secondary(
             let to_player = (feet - point).with_y(0.0);
             let yaw = (-to_player.x).atan2(-to_player.z);
             let at = point.with_y((cell.y + 1) as f32 * CELL);
-            places.write(Place { kind, at, yaw });
-            sounds.write(PlaySound::at(Sfx::Place, at));
+            uses.places.write(Place { kind, at, yaw });
+            uses.sounds.write(PlaySound::at(Sfx::Place, at));
             if !creative.0 {
                 inventory.consume_selected(1);
             }
             return;
         }
+    }
+
+    // Food is chewed for a moment while the button is held.
+    if let Some((hunger, health)) = selected.and_then(|s| s.item.food()) {
+        if pressed && !vitals.can_eat() {
+            toast.show("Вы не голодны".into());
+        }
+        if !vitals.can_eat() {
+            return;
+        }
+        let chewed = eating.unwrap_or(0.0) + time.delta_secs();
+        *eating = Some(chewed);
+        progress.0 = Some(chewed / EAT_SECS);
+        if chewed >= EAT_SECS {
+            vitals.eat(hunger, health);
+            inventory.consume_selected(1);
+            uses.sounds.write(PlaySound::ui(Sfx::Eat));
+            *eating = None;
+            progress.0 = None;
+        }
+        return;
+    }
+    if eating.take().is_some() {
+        progress.0 = None;
     }
 
     // Building with blocks, repeating while the button is held.
@@ -661,10 +713,24 @@ fn secondary(
         toast.show(format!("Нужно {needed} × «{}», есть {}", stack.item.name(), stack.count));
         return;
     }
-    sounds.write(PlaySound::at(Sfx::Place, (origin + cells[0].0).as_vec3() * CELL));
+    uses.sounds.write(PlaySound::at(Sfx::Place, (origin + cells[0].0).as_vec3() * CELL));
     terrain.set_blocks(cells.into_iter().map(|(p, shape)| (origin + p, Block::new(material, shape))));
     if !creative.0 {
         inventory.consume_selected(needed);
+    }
+}
+
+/// Flint and steel lasts a number of strikes.
+fn wear_flint(inventory: &mut Inventory, creative: &Creative) {
+    if creative.0 {
+        return;
+    }
+    let slot = &mut inventory.slots[inventory.selected];
+    if let Some(stack) = slot {
+        stack.wear += 1;
+        if stack.wear >= FLINT_USES {
+            *slot = None;
+        }
     }
 }
 

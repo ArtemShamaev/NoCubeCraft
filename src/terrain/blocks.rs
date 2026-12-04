@@ -39,20 +39,26 @@ pub enum Material {
     Brace,
     /// Sets the structure it belongs to moving as one physical body.
     Activator,
-    /// Violet rock of the Shards.
-    Shardstone,
-    /// The glowing heart of a shard.
-    Core,
-    /// A way between the world and the Shards.
-    Rift,
+    // The next three and the fifth after them once belonged to the Shards; saved worlds keep
+    // their numbers, so they took over those places.
+    /// Red rock of the Nether.
+    Netherrack,
+    /// Glowing rock hanging from the Nether's roof.
+    Glowstone,
+    /// Black glass of cooled lava; portal frames are made of it.
+    Obsidian,
     /// A hoard left in ruins: digging it out gives loot.
     Cache,
-    /// The Shards' altar, where the Warden is called.
-    Altar,
+    /// Dark sand of the Nether that holds back whoever walks on it.
+    SoulSand,
+    /// The unbreakable bottom of the world.
+    Bedrock,
+    EmeraldOre,
+    Cobblestone,
 }
 
 impl Material {
-    pub const ALL: [Material; 25] = [
+    pub const ALL: [Material; 28] = [
         Material::Air,
         Material::Grass,
         Material::Dirt,
@@ -73,11 +79,14 @@ impl Material {
         Material::Cactus,
         Material::Brace,
         Material::Activator,
-        Material::Shardstone,
-        Material::Core,
-        Material::Rift,
+        Material::Netherrack,
+        Material::Glowstone,
+        Material::Obsidian,
         Material::Cache,
-        Material::Altar,
+        Material::SoulSand,
+        Material::Bedrock,
+        Material::EmeraldOre,
+        Material::Cobblestone,
     ];
 
     pub fn from_u8(value: u8) -> Option<Material> {
@@ -340,6 +349,15 @@ mod tests {
             assert!(block.covers(3));
             assert!(!block.covers(2));
         }
+    }
+
+    #[test]
+    fn material_numbers_stay_put_for_saved_worlds() {
+        for (i, m) in Material::ALL.iter().enumerate() {
+            assert_eq!(*m as usize, i);
+        }
+        assert_eq!(Material::Cache as u8, 23);
+        assert_eq!(Material::Obsidian as u8, 22);
     }
 
     #[test]

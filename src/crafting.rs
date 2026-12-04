@@ -42,18 +42,18 @@ macro_rules! tools {
 }
 
 const WOOD_TOOLS: [Recipe; 4] = tools!(Planks, WoodenPickaxe, WoodenAxe, WoodenShovel, WoodenSword);
-const STONE_TOOLS: [Recipe; 4] = tools!(Stone, StonePickaxe, StoneAxe, StoneShovel, StoneSword);
+const STONE_TOOLS: [Recipe; 4] = tools!(Cobblestone, StonePickaxe, StoneAxe, StoneShovel, StoneSword);
 const IRON_TOOLS: [Recipe; 4] = tools!(IronIngot, IronPickaxe, IronAxe, IronShovel, IronSword);
 const DIAMOND_TOOLS: [Recipe; 4] = tools!(Diamond, DiamondPickaxe, DiamondAxe, DiamondShovel, DiamondSword);
 
-const BASICS: [Recipe; 19] = [
+const BASICS: [Recipe; 21] = [
     shapeless(Planks, 4, &[Wood]),
     shaped(Stick, 4, &["P", "P"], &[P]),
     shaped(CraftingTable, 1, &["PP", "PP"], &[P]),
     shaped(Torch, 4, &["C", "|"], &[('C', Coal), S]),
     shaped(Torch, 4, &["C", "|"], &[('C', Charcoal), S]),
     shaped(Chest, 1, &["PPP", "P P", "PPP"], &[P]),
-    shaped(Furnace, 1, &["SSS", "S S", "SSS"], &[('S', Stone)]),
+    shaped(Furnace, 1, &["SSS", "S S", "SSS"], &[('S', Cobblestone)]),
     shaped(Bed, 1, &["WWW", "PPP"], &[('W', Wool), P]),
     shaped(Bread, 1, &["WWW"], &[('W', Wheat)]),
     shaped(Bricks, 4, &["SS", "SS"], &[('S', Stone)]),
@@ -62,10 +62,12 @@ const BASICS: [Recipe; 19] = [
     shapeless(Glue, 4, &[Clay, Wheat]),
     shaped(Brace, 4, &["|I|"], &[S, ('I', IronIngot)]),
     shaped(Activator, 1, &[" I ", "IDI", " I "], &[('I', IronIngot), ('D', Diamond)]),
-    shaped(Rift, 1, &[" D ", "DAD", " D "], &[('D', Diamond), ('A', Activator)]),
     shapeless(Thread, 2, &[Wool]),
     shaped(Bow, 1, &[" |s", "| s", " |s"], &[S, ('s', Thread)]),
-    shaped(Arrow, 4, &["G", "|", "F"], &[('G', Gravel), S, ('F', Feather)]),
+    shaped(Arrow, 4, &["F", "|", "f"], &[('F', Flint), S, ('f', Feather)]),
+    shapeless(FlintAndSteel, 1, &[IronIngot, Flint]),
+    shaped(Tnt, 1, &["GSG", "SGS", "GSG"], &[('G', Gunpowder), ('S', Sand)]),
+    shaped(Cobblestone, 1, &["S"], &[('S', Stone)]),
 ];
 
 /// Every crafting recipe, in recipe-book order.
@@ -176,6 +178,7 @@ pub fn find(grid: &[Option<Item>], width: usize) -> Option<&'static Recipe> {
 pub fn smelt(item: Item) -> Option<Item> {
     match item {
         IronOre => Some(IronIngot),
+        Cobblestone => Some(Stone),
         Mutton => Some(CookedMutton),
         Beef => Some(CookedBeef),
         Porkchop => Some(CookedPorkchop),

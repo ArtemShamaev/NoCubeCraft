@@ -1,4 +1,5 @@
-//! Bows and arrows: the player's bow, skeletons' shots, and arrows stuck where they landed.
+//! Bows and arrows: the player's bow, skeletons' shots, arrows stuck where they landed, and
+//! the fireballs ghasts spit.
 
 use avian3d::prelude::*;
 use bevy::{light::NotShadowCaster, prelude::*};
@@ -8,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppState, Creative, Mode,
     body::{Body, MoveBodies},
+    explosions::Explode,
     hud::Toast,
     items::{Inventory, Item},
     mobs::Mob,
@@ -15,7 +17,7 @@ use crate::{
     player::{self, Player, PlayerCamera},
     sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
-    terrain::{SHARDS_Y, Terrain},
+    terrain::Terrain,
 };
 
 /// Seconds to draw the bow fully.
@@ -27,6 +29,9 @@ const GRAVITY: f32 = 20.0;
 const STUCK_SECS: f32 = 30.0;
 /// The player picks up their own arrows this close.
 const PICK_UP_RADIUS: f32 = 1.3;
+/// A fireball bursts into this big a blast, and flies this long at most.
+const FIREBALL_BLAST: f32 = 1.3;
+const FIREBALL_SECS: f32 = 8.0;
 
 pub struct ArcheryPlugin;
 
@@ -54,6 +59,8 @@ pub struct Shoot {
     pub damage: f32,
     /// The player's arrows hit creatures; everyone else's hit the player.
     pub by_player: bool,
+    /// A ghast's fireball: flies straight and blows up where it hits.
+    pub fire: bool,
 }
 
 /// Seconds the bow in hand has been drawn, while it is.
@@ -72,6 +79,8 @@ struct Arrow {
     velocity: Vec3,
     damage: f32,
     by_player: bool,
+    fire: bool,
+    age: f32,
     /// Seconds since it stuck in something.
     stuck: Option<f32>,
 }
@@ -80,6 +89,8 @@ struct Arrow {
 struct ArrowAssets {
     mesh: Handle<Mesh>,
     material: Handle<StandardMaterial>,
+    fireball: Handle<Mesh>,
+    flame: Handle<StandardMaterial>,
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
@@ -88,6 +99,12 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.55, 0.4, 0.25),
             perceptual_roughness: 0.8,
+            ..default()
+        }),
+        fireball: meshes.add(Sphere::new(0.3).mesh().ico(2).expect("small subdivision count")),
+        flame: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.5, 0.1),
+            emissive: LinearRgba::rgb(14.0, 5.0, 0.8),
             ..default()
         }),
     });
@@ -128,6 +145,7 @@ fn draw_bow(
         velocity: forward * (12.0 + 30.0 * pull),
         damage: 1.5 + 5.5 * pull,
         by_player: true,
+        fire: false,
     });
 }
 
@@ -137,24 +155,42 @@ fn loose(mut commands: Commands, mut shots: MessageReader<FromClient<Shoot>>, mu
         commands.spawn((
             DespawnOnExit(AppState::Game),
             Replicated,
-            ArrowLook,
-            Arrow { velocity: shot.velocity, damage: shot.damage, by_player: shot.by_player, stuck: None },
+            ArrowLook(shot.fire),
+            Arrow {
+                velocity: shot.velocity,
+                damage: shot.damage,
+                by_player: shot.by_player,
+                fire: shot.fire,
+                age: 0.0,
+                stuck: None,
+            },
             Transform::from_translation(shot.from).looking_to(shot.velocity, Vec3::Y),
         ));
-        sounds.write(PlaySound::at(Sfx::Bow, shot.from));
+        if !shot.fire {
+            sounds.write(PlaySound::at(Sfx::Bow, shot.from));
+        }
     }
 }
 
-/// Marks an arrow for everyone to see; its flight is the host's business.
+/// Marks an arrow (or a fireball) for everyone to see; its flight is the host's business.
 #[derive(Component, Serialize, Deserialize)]
-struct ArrowLook;
+struct ArrowLook(bool);
 
-fn show_arrow(add: On<Add<ArrowLook>>, mut commands: Commands, assets: Res<ArrowAssets>) {
-    commands.entity(add.entity).insert((
-        Mesh3d(assets.mesh.clone()),
-        MeshMaterial3d(assets.material.clone()),
-        NotShadowCaster,
-    ));
+fn show_arrow(add: On<Add<ArrowLook>>, mut commands: Commands, looks: Query<&ArrowLook>, assets: Res<ArrowAssets>) {
+    let fire = looks.get(add.entity).is_ok_and(|l| l.0);
+    let mut arrow = commands.entity(add.entity);
+    if fire {
+        arrow
+            .insert((Mesh3d(assets.fireball.clone()), MeshMaterial3d(assets.flame.clone()), NotShadowCaster))
+            .with_child(PointLight {
+                color: Color::srgb(1.0, 0.55, 0.2),
+                intensity: 120_000.0,
+                range: 8.0,
+                ..default()
+            });
+    } else {
+        arrow.insert((Mesh3d(assets.mesh.clone()), MeshMaterial3d(assets.material.clone()), NotShadowCaster));
+    }
 }
 
 /// Moves arrows along their arcs; they stick in blocks and wound whatever they hit.
@@ -168,22 +204,41 @@ fn fly(
     mut mobs: Query<(&mut Mob, &mut Body, &Transform), (Without<Player>, Without<Arrow>)>,
     player: Single<(&Transform, Option<&mut Body>), (With<Player>, Without<Mob>, Without<Arrow>)>,
     guests: Query<(&Transform, &AvatarOf), (Without<Player>, Without<Mob>, Without<Arrow>)>,
-    (mut sounds, mut hurts): (MessageWriter<PlaySound>, MessageWriter<ToClients<Hurt>>),
+    (mut sounds, mut hurts, mut explode): (
+        MessageWriter<PlaySound>,
+        MessageWriter<ToClients<Hurt>>,
+        MessageWriter<Explode>,
+    ),
 ) {
     let dt = time.delta_secs();
     let (player_transform, mut player_body) = player.into_inner();
     let chest = player_transform.translation + Vec3::Y * player::HEIGHT * 0.5;
     for (entity, mut arrow, mut transform) in &mut arrows {
+        arrow.age += dt;
+        let by_player = arrow.by_player;
         if let Some(age) = &mut arrow.stuck {
             *age += dt;
             let near = transform.translation.distance(chest) < PICK_UP_RADIUS;
-            if *age > STUCK_SECS || (near && arrow.by_player && inventory.add(Item::Arrow, 1) == 0) {
+            let picked = near && by_player && (creative.0 || inventory.add(Item::Arrow, 1) == 0);
+            if *age > STUCK_SECS || picked {
                 commands.entity(entity).despawn();
+                continue;
+            }
+            // The block it stuck in may be dug away: then it falls.
+            let tip = transform.translation + *transform.forward() * 0.1;
+            if terrain.raycast(tip, *transform.forward(), 0.2).is_none() {
+                arrow.stuck = None;
+                arrow.velocity = Vec3::ZERO;
             }
             continue;
         }
-        let gravity = if transform.translation.y > SHARDS_Y - 500.0 { GRAVITY * 0.45 } else { GRAVITY };
-        arrow.velocity.y -= gravity * dt;
+        if arrow.fire && arrow.age > FIREBALL_SECS {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if !arrow.fire {
+            arrow.velocity.y -= GRAVITY * dt;
+        }
         let from = transform.translation;
         let step = arrow.velocity * dt;
         let (Ok(dir), length) = (Dir3::new(step), step.length()) else { continue };
@@ -210,6 +265,13 @@ fn fly(
                 off.with_y(0.0).length() < player::RADIUS + 0.1 && off.y.abs() < player::HEIGHT * 0.5
             };
             let push = dir.with_y(0.0).normalize_or_zero() * 3.0;
+            if arrow.fire
+                && (guests.iter().any(|(t, _)| hits(t.translation + Vec3::Y * player::HEIGHT * 0.5)) || hits(chest))
+            {
+                explode.write(Explode { at: from, radius: FIREBALL_BLAST });
+                commands.entity(entity).despawn();
+                continue;
+            }
             if let Some((_, guest)) = guests.iter().find(|(t, _)| hits(t.translation + Vec3::Y * player::HEIGHT * 0.5))
             {
                 hurts.write(ToClients {
@@ -231,7 +293,10 @@ fn fly(
             }
         }
 
-        if wall.is_finite() {
+        if wall.is_finite() && arrow.fire {
+            explode.write(Explode { at: from + *dir * (wall - 0.3).max(0.0), radius: FIREBALL_BLAST });
+            commands.entity(entity).despawn();
+        } else if wall.is_finite() {
             transform.translation = from + *dir * (wall - 0.05);
             arrow.stuck = Some(0.0);
             sounds.write(PlaySound::at(Sfx::Place, transform.translation));

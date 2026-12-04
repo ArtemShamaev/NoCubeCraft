@@ -42,6 +42,7 @@ pub enum Item {
     DiamondShovel,
     DiamondAxe,
     DiamondSword,
+    #[serde(alias = "Heart")]
     Diamond,
     Charcoal,
     CraftingTable,
@@ -60,16 +61,28 @@ pub enum Item {
     Glue,
     Brace,
     Activator,
-    Shardstone,
-    Core,
-    Rift,
+    // Things of the Shards that saved worlds may still hold come back as the Nether's.
+    #[serde(alias = "Shardstone")]
+    Netherrack,
+    #[serde(alias = "Core")]
+    Glowstone,
+    #[serde(alias = "Rift")]
+    Obsidian,
     Bow,
     Arrow,
     Bone,
     Thread,
     Feather,
-    Heart,
-    Coin,
+    #[serde(alias = "Coin")]
+    Emerald,
+    SoulSand,
+    Bedrock,
+    Cobblestone,
+    Flint,
+    FlintAndSteel,
+    RottenFlesh,
+    Gunpowder,
+    Tnt,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,6 +115,7 @@ pub enum PropKind {
     Wheat,
     CraftingTable,
     Chest,
+    Tnt,
 }
 
 impl Item {
@@ -162,21 +176,28 @@ impl Item {
             Item::Glue => "Клей",
             Item::Brace => "Скоба",
             Item::Activator => "Физический активатор",
-            Item::Shardstone => "Осколочный камень",
-            Item::Core => "Ядро осколка",
-            Item::Rift => "Разлом",
+            Item::Netherrack => "Незерак",
+            Item::Glowstone => "Светокамень",
+            Item::Obsidian => "Обсидиан",
             Item::Bow => "Лук",
             Item::Arrow => "Стрела",
             Item::Bone => "Кость",
             Item::Thread => "Нить",
             Item::Feather => "Перо",
-            Item::Heart => "Сердце Осколков",
-            Item::Coin => "Монета",
+            Item::Emerald => "Изумруд",
+            Item::SoulSand => "Песок душ",
+            Item::Bedrock => "Коренная порода",
+            Item::Cobblestone => "Булыжник",
+            Item::Flint => "Кремень",
+            Item::FlintAndSteel => "Огниво",
+            Item::RottenFlesh => "Гнилая плоть",
+            Item::Gunpowder => "Порох",
+            Item::Tnt => "Динамит",
         }
     }
 
     pub fn max_stack(self) -> u32 {
-        if self.tool().is_some() || matches!(self, Item::Bow | Item::Heart) { 1 } else { 999 }
+        if self.tool().is_some() || matches!(self, Item::Bow | Item::FlintAndSteel) { 1 } else { 999 }
     }
 
     pub fn tool(self) -> Option<Tool> {
@@ -228,19 +249,23 @@ impl Item {
             Item::Cactus => Some(Material::Cactus),
             Item::Brace => Some(Material::Brace),
             Item::Activator => Some(Material::Activator),
-            Item::Shardstone => Some(Material::Shardstone),
-            Item::Rift => Some(Material::Rift),
+            Item::Netherrack => Some(Material::Netherrack),
+            Item::Glowstone => Some(Material::Glowstone),
+            Item::Obsidian => Some(Material::Obsidian),
+            Item::SoulSand => Some(Material::SoulSand),
+            Item::Bedrock => Some(Material::Bedrock),
+            Item::Cobblestone => Some(Material::Cobblestone),
             _ => None,
         }
     }
 
     /// The item a dug-out block turns into, given the pickaxe tier in hand (if any):
-    /// iron needs stone or better, diamond needs iron or better.
+    /// iron needs stone or better, diamonds and emeralds iron or better, obsidian diamond.
     pub fn mined(material: Material, pickaxe: Option<u8>) -> Option<Item> {
         match material {
             Material::Air => None,
             Material::Grass | Material::Dirt => Some(Item::Dirt),
-            Material::Stone => Some(Item::Stone),
+            Material::Stone | Material::Cobblestone => Some(Item::Cobblestone),
             Material::Sand => Some(Item::Sand),
             Material::Planks => Some(Item::Planks),
             Material::Wood => Some(Item::Wood),
@@ -257,16 +282,19 @@ impl Item {
             Material::Cactus => Some(Item::Cactus),
             Material::Brace => Some(Item::Brace),
             Material::Activator => Some(Item::Activator),
-            Material::Shardstone => Some(Item::Shardstone),
-            Material::Core => pickaxe.is_some_and(|t| t >= 2).then_some(Item::Core),
-            Material::Rift => Some(Item::Rift),
-            Material::Cache | Material::Altar => None,
+            Material::Netherrack => Some(Item::Netherrack),
+            Material::Glowstone => Some(Item::Glowstone),
+            Material::SoulSand => Some(Item::SoulSand),
+            Material::Obsidian => pickaxe.is_some_and(|t| t >= 3).then_some(Item::Obsidian),
+            Material::EmeraldOre => pickaxe.is_some_and(|t| t >= 2).then_some(Item::Emerald),
+            Material::Cache | Material::Bedrock => None,
         }
     }
 
     /// Every item, for the creative catalogue and commands.
-    pub const ALL: [Item; 65] = [
+    pub const ALL: [Item; 72] = [
         Item::Dirt,
+        Item::Cobblestone,
         Item::Stone,
         Item::Sand,
         Item::Planks,
@@ -284,6 +312,9 @@ impl Item {
         Item::IronOre,
         Item::IronIngot,
         Item::Diamond,
+        Item::Emerald,
+        Item::Flint,
+        Item::Gunpowder,
         Item::Stick,
         Item::CraftingTable,
         Item::Furnace,
@@ -291,9 +322,12 @@ impl Item {
         Item::Glue,
         Item::Brace,
         Item::Activator,
-        Item::Rift,
-        Item::Shardstone,
-        Item::Core,
+        Item::Obsidian,
+        Item::Netherrack,
+        Item::SoulSand,
+        Item::Glowstone,
+        Item::Bedrock,
+        Item::Tnt,
         Item::Torch,
         Item::Bed,
         Item::WoodenPickaxe,
@@ -312,6 +346,7 @@ impl Item {
         Item::DiamondShovel,
         Item::DiamondAxe,
         Item::DiamondSword,
+        Item::FlintAndSteel,
         Item::Bow,
         Item::Arrow,
         Item::Mutton,
@@ -329,8 +364,7 @@ impl Item {
         Item::Seeds,
         Item::Wheat,
         Item::Bread,
-        Item::Heart,
-        Item::Coin,
+        Item::RottenFlesh,
     ];
 
     /// Name used by console commands.
@@ -356,6 +390,7 @@ impl Item {
             Item::CookedBeef | Item::CookedPorkchop => Some((9.0, 5.0)),
             Item::Chicken => Some((2.0, 0.0)),
             Item::CookedChicken => Some((7.0, 3.0)),
+            Item::RottenFlesh => Some((3.0, 0.0)),
             _ => None,
         }
     }
@@ -368,6 +403,7 @@ impl Item {
             Item::Seeds => Some(PropKind::Wheat),
             Item::CraftingTable => Some(PropKind::CraftingTable),
             Item::Chest => Some(PropKind::Chest),
+            Item::Tnt => Some(PropKind::Tnt),
             _ => None,
         }
     }
@@ -527,6 +563,20 @@ mod tests {
         assert_eq!(inventory.count(Item::Stick), 20);
         assert!(inventory.remove(Item::Stick, 20));
         assert!(inventory.slots.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn old_saves_still_name_their_items() {
+        let old: Vec<Item> = ron::from_str("[Coin, Core, Rift, Shardstone, Heart, Stone]").unwrap();
+        use Item::*;
+        assert_eq!(old, vec![Emerald, Glowstone, Obsidian, Netherrack, Diamond, Stone]);
+    }
+
+    #[test]
+    fn every_item_is_listed_once() {
+        for (i, a) in Item::ALL.iter().enumerate() {
+            assert!(!Item::ALL[i + 1..].contains(a), "{a:?} twice");
+        }
     }
 
     #[test]

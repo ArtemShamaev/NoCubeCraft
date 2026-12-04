@@ -12,7 +12,7 @@ use crate::{
     player::Player,
     sky::TimeOfDay,
     survival::{MAX_HEALTH, MAX_HUNGER, Vitals},
-    terrain::{ALTAR, SHARDS_Y, Terrain},
+    terrain::Terrain,
     ui::{self, TextField},
     worlds::CurrentWorld,
 };
@@ -152,7 +152,7 @@ fn run(In(line): In<String>, mut world: World) {
 
 const HELP: &str = "help · gamemode creative|survival · give <предмет> [кол-во] · items
 time set day|night|noon|midnight|0..1 · tp <x> <y> <z> · tp spawn
-heal · feed · kill · clear · seed · summon <моб> · locate [village|altar]";
+heal · feed · kill · clear · seed · summon <моб> · locate [village]";
 
 fn execute(line: &str, w: &mut World) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
@@ -244,24 +244,17 @@ fn execute(line: &str, w: &mut World) -> String {
         }
         ["locate" | "найти", "village" | "деревня"] => {
             let at = w.player.1.translation;
-            let nearest = crate::villages::sites_near(&w.terrain, at, 800.0)
+            let reach = Vec2::splat(1200.0);
+            let nearest = w
+                .terrain
+                .villages_near(at.xz() - reach, at.xz() + reach)
                 .into_iter()
-                .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)));
+                .map(|v| v.center)
+                .min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
             match nearest {
-                Some((_, p)) => format!("Деревня: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y + 1.0, p.z, p.distance(at)),
+                Some(p) => format!("Деревня: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y + 1.0, p.z, p.distance(at)),
                 None => "Поблизости деревень нет".into(),
             }
-        }
-        ["locate" | "найти", "altar" | "алтарь"] => {
-            let at = w.player.1.translation;
-            let altar = Vec3::new(ALTAR.x, SHARDS_Y + 3.0, ALTAR.y);
-            format!(
-                "Алтарь в Осколках: {:.0} {:.0} {:.0}, {:.0} м",
-                altar.x,
-                altar.y + 1.0,
-                altar.z,
-                altar.distance(at)
-            )
         }
         ["locate" | "найти"] => {
             let at = w.player.1.translation;

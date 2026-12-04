@@ -15,7 +15,7 @@ use crate::{
     player::{Player, PlayerCamera},
     sky::TimeOfDay,
     survival::Vitals,
-    terrain::{CELL, Material, Terrain},
+    terrain::{CELL, Material, Terrain, is_nether},
 };
 
 const RATE: u32 = 22_050;
@@ -60,6 +60,12 @@ pub enum Sfx {
     Bow,
     Rattle,
     Pickup,
+    Eat,
+    Fuse,
+    Fireball,
+    Explode,
+    Portal,
+    Moan,
 }
 
 impl Sfx {
@@ -88,7 +94,17 @@ impl Sfx {
             Sfx::ChestClose => vec!["sounds/doorClose_1.ogg".into()],
             Sfx::Page => vec!["sounds/bookFlip1.ogg".into()],
             Sfx::Inventory => vec!["sounds/cloth1.ogg".into()],
-            Sfx::Splash | Sfx::Click | Sfx::Bow | Sfx::Rattle | Sfx::Pickup => Vec::new(),
+            Sfx::Fuse => vec!["sounds/spider_hiss.ogg".into()],
+            Sfx::Eat => numbered("impactSoft_medium", 5),
+            Sfx::Splash
+            | Sfx::Click
+            | Sfx::Bow
+            | Sfx::Rattle
+            | Sfx::Pickup
+            | Sfx::Fireball
+            | Sfx::Explode
+            | Sfx::Portal
+            | Sfx::Moan => Vec::new(),
         }
     }
 }
@@ -115,6 +131,7 @@ impl PlaySound {
 struct Sounds {
     effects: HashMap<Sfx, Vec<Handle<AudioSource>>>,
     wind: Handle<AudioSource>,
+    rumble: Handle<AudioSource>,
     birds: Handle<AudioSource>,
     crickets: Handle<AudioSource>,
 }
@@ -132,15 +149,17 @@ fn setup(mut commands: Commands, server: Res<AssetServer>, mut sources: ResMut<A
         effects.insert(sfx, takes);
     }
     let wind = synth(wind());
+    let rumble = synth(rumble());
     commands.insert_resource(Sounds {
         effects,
         wind,
+        rumble,
         birds: server.load("sounds/birds.ogg"),
         crickets: server.load("sounds/crickets.ogg"),
     });
 }
 
-const ALL: [Sfx; 24] = [
+const ALL: [Sfx; 30] = [
     Sfx::DigSoft,
     Sfx::DigStone,
     Sfx::DigWood,
@@ -165,6 +184,12 @@ const ALL: [Sfx; 24] = [
     Sfx::Bow,
     Sfx::Rattle,
     Sfx::Pickup,
+    Sfx::Eat,
+    Sfx::Fuse,
+    Sfx::Fireball,
+    Sfx::Explode,
+    Sfx::Portal,
+    Sfx::Moan,
 ];
 
 fn add_listener(mut commands: Commands, cameras: Query<Entity, (With<PlayerCamera>, Without<SpatialListener>)>) {
@@ -199,6 +224,7 @@ enum Ambience {
     Wind,
     Birds,
     Crickets,
+    Rumble,
 }
 
 fn start_ambience(mut commands: Commands, sounds: Res<Sounds>) {
@@ -206,6 +232,7 @@ fn start_ambience(mut commands: Commands, sounds: Res<Sounds>) {
         (Ambience::Wind, sounds.wind.clone()),
         (Ambience::Birds, sounds.birds.clone()),
         (Ambience::Crickets, sounds.crickets.clone()),
+        (Ambience::Rumble, sounds.rumble.clone()),
     ] {
         commands.spawn((
             DespawnOnExit(AppState::Game),
@@ -216,15 +243,32 @@ fn start_ambience(mut commands: Commands, sounds: Res<Sounds>) {
     }
 }
 
-/// Wind always, birds by day, crickets by night.
-fn ambience(time_of_day: Option<Res<TimeOfDay>>, mut loops: Query<(&Ambience, &mut AudioSink)>) {
-    let Some(time_of_day) = time_of_day else { return };
+/// Wind always, birds by day, crickets by night: outdoors. Deep in caves it's quiet, and the
+/// Nether rumbles.
+fn ambience(
+    time_of_day: Option<Res<TimeOfDay>>,
+    terrain: Option<Res<Terrain>>,
+    camera: Query<&GlobalTransform, With<PlayerCamera>>,
+    mut loops: Query<(&Ambience, &mut AudioSink)>,
+) {
+    let (Some(time_of_day), Some(terrain)) = (time_of_day, terrain) else { return };
+    let eye = camera.single().map_or(Vec3::ZERO, |c| c.translation());
     let night = if time_of_day.is_night() { 1.0 } else { 0.0 };
+    let nether = is_nether(eye);
+    let depth = terrain.surface_height(eye.x, eye.z) - eye.y;
+    let outdoors = if nether { 0.0 } else { 1.0 - ((depth - 2.0) / 10.0).clamp(0.0, 1.0) };
     for (kind, mut sink) in &mut loops {
         let volume = match kind {
-            Ambience::Wind => 0.18 - 0.08 * night,
-            Ambience::Birds => 0.35 * (1.0 - night),
-            Ambience::Crickets => 0.3 * night,
+            Ambience::Wind => (0.18 - 0.08 * night) * outdoors,
+            Ambience::Birds => 0.35 * (1.0 - night) * outdoors,
+            Ambience::Crickets => 0.3 * night * outdoors,
+            Ambience::Rumble => {
+                if nether {
+                    0.5
+                } else {
+                    0.0
+                }
+            }
         };
         sink.set_volume(Volume::Linear(volume));
     }
@@ -254,20 +298,35 @@ fn footsteps(
             Material::Snow | Material::Sand | Material::Gravel => Sfx::StepSnow,
             Material::Sandstone | Material::Ice => Sfx::StepStone,
             Material::Planks | Material::Wood => Sfx::StepWood,
-            Material::Stone | Material::Bricks | Material::CoalOre | Material::IronOre | Material::DiamondOre => {
-                Sfx::StepStone
-            }
+            Material::SoulSand => Sfx::StepSnow,
+            Material::Stone
+            | Material::Bricks
+            | Material::CoalOre
+            | Material::IronOre
+            | Material::DiamondOre
+            | Material::EmeraldOre
+            | Material::Cobblestone
+            | Material::Netherrack
+            | Material::Obsidian
+            | Material::Bedrock
+            | Material::Glowstone => Sfx::StepStone,
             _ => Sfx::StepGrass,
         };
         sounds.write(PlaySound { volume: 0.5, ..PlaySound::ui(sfx) });
     }
 }
 
-fn hurt(vitals: Res<Vitals>, mut sounds: MessageWriter<PlaySound>, mut last: Local<f32>) {
-    if vitals.health < *last {
+/// A grunt for each blow, and one now and then while burning, not one every frame.
+fn hurt(time: Res<Time>, vitals: Res<Vitals>, mut sounds: MessageWriter<PlaySound>, mut last: Local<(f32, f32)>) {
+    let (health, since) = &mut *last;
+    *since += time.delta_secs();
+    if vitals.health < *health - 0.99 || (vitals.health < *health && *since > 0.5) {
         sounds.write(PlaySound::ui(Sfx::Hurt));
+        *since = 0.0;
+        *health = vitals.health;
+    } else if vitals.health > *health {
+        *health = vitals.health;
     }
-    *last = vitals.health;
 }
 
 /// Creatures call out now and then, about every eight seconds each.
@@ -291,8 +350,10 @@ fn creatures(
                 MobKind::Pig => Sfx::Oink,
                 MobKind::Wolf => Sfx::Growl,
                 MobKind::Spider => Sfx::Hiss,
-                MobKind::Skeleton | MobKind::Warden => Sfx::Rattle,
-                MobKind::Cow | MobKind::Chicken => continue,
+                MobKind::Skeleton => Sfx::Rattle,
+                MobKind::Pigman => Sfx::Oink,
+                MobKind::Ghast => Sfx::Moan,
+                MobKind::Cow | MobKind::Chicken | MobKind::Creeper => continue,
             };
             sounds.write(PlaySound::at(sfx, transform.translation + Vec3::Y));
         }
@@ -371,8 +432,41 @@ fn synthesize(sfx: Sfx, seed: u32) -> Vec<f32> {
             let click = (t * 14.0 + seed as f32 * 0.3).fract();
             (sine(900.0, t) * 0.4 + rng.noise() * 0.6) * (-click * 60.0).exp() * (-t * 3.0).exp() * 0.7
         }),
+        // A deep thump with a long crackling tail.
+        Sfx::Explode => render(1.6, |t| {
+            let raw = rng.noise();
+            let low = lp.run(raw, 0.04 + 0.2 * (-t * 3.0).exp());
+            (low * 4.0 + sine(48.0 - t * 20.0, t) * 0.7) * (t * 300.0).min(1.0) * (-t * 2.6).exp()
+        }),
+        // A rushing whoosh.
+        Sfx::Fireball => render(0.6, |t| lp.run(rng.noise(), 0.15) * 1.5 * (t * 30.0).min(1.0) * (-t * 4.0).exp()),
+        // A shimmering hum, wavering in pitch.
+        Sfx::Portal => render(1.4, |t| {
+            let wobble = 1.0 + 0.05 * sine(3.0, t);
+            (sine(180.0 * wobble, t) * 0.3 + sine(271.0 * wobble, t) * 0.2 + lp.run(rng.noise(), 0.05) * 0.4)
+                * (t * 4.0).min(1.0)
+                * (-t * 1.6).exp()
+        }),
+        // A high mournful wail, sliding down.
+        Sfx::Moan => render(1.3, |t| {
+            let pitch = 520.0 + seed as f32 * 30.0 - t * 140.0;
+            (sine(pitch, t) * 0.4 + sine(pitch * 1.5, t) * 0.1) * (t * 6.0).min(1.0) * (-t * 1.8).exp()
+        }),
         _ => render(0.03, |t| sine(1200.0 + seed as f32 * 60.0, t) * (-t * 160.0).exp() * 0.5),
     }
+}
+
+/// The Nether's low, uneasy rumble, looping without a seam.
+fn rumble() -> Vec<f32> {
+    const SECONDS: f32 = 8.0;
+    let mut rng = Rng(777);
+    let mut lp = LowPass(0.0);
+    let mut samples = render(SECONDS, |t| {
+        let swell = 0.6 + 0.4 * sine(2.0 / SECONDS, t);
+        lp.run(rng.noise(), 0.008) * 9.0 * swell + sine(41.0, t) * 0.05 * swell
+    });
+    crossfade_loop(&mut samples);
+    samples
 }
 
 /// Eight seconds of breeze; the gusts repeat exactly, so the loop has no seam.

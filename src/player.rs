@@ -14,7 +14,8 @@ use crate::{
     hud::Toast,
     save::LoadWorld,
     settings::Settings,
-    terrain::{SHARDS_BELOW, SHARDS_Y, Terrain, TerrainAnchor},
+    survival::{SPRINT_HUNGER, Vitals},
+    terrain::{BEDROCK_Y, Terrain, TerrainAnchor},
 };
 
 pub const RADIUS: f32 = 0.35;
@@ -113,24 +114,20 @@ fn wait_for_ground(
     }
 }
 
-pub fn in_shards(p: Vec3) -> bool {
-    p.y > SHARDS_Y - SHARDS_BELOW - 200.0
-}
-
 /// Moves the player elsewhere; they hover there until the ground under them is ready.
 pub fn teleport(commands: &mut Commands, player: Entity, transform: &mut Transform, to: Vec3) {
     transform.translation = to;
     commands.entity(player).remove::<Body>().insert(Spawning);
 }
 
-/// Falling off the Shards ends back home rather than in the void.
+/// Should anyone ever slip under the bedrock, they come back home rather than fall forever.
 fn fall_out(
     mut commands: Commands,
     mut toast: ResMut<Toast>,
     player: Single<(Entity, &Player, &mut Transform), With<Body>>,
 ) {
     let (entity, player, mut transform) = player.into_inner();
-    if in_shards(transform.translation) && transform.translation.y < SHARDS_Y - SHARDS_BELOW - 60.0 {
+    if transform.translation.y < BEDROCK_Y - 32.0 {
         let home = player.spawn;
         teleport(&mut commands, entity, &mut transform, home);
         toast.show("Пустота выбросила вас домой".into());
@@ -187,6 +184,7 @@ fn steer(
     keys: Res<ButtonInput<KeyCode>>,
     mode: Res<State<Mode>>,
     creative: Res<Creative>,
+    vitals: Option<Res<Vitals>>,
     player: Single<(&mut Body, &Transform), With<Player>>,
     mut last_jump: Local<f32>,
     (mut last_forward, mut sprinting): (Local<f32>, Local<bool>),
@@ -220,7 +218,9 @@ fn steer(
         *last_forward = now;
     }
     let forward = keys.pressed(KeyCode::KeyW);
-    *sprinting = forward && (*sprinting || keys.pressed(KeyCode::ControlLeft));
+    // Too hungry to run, as in Minecraft.
+    let fed = creative.0 || vitals.is_none_or(|v| v.hunger > SPRINT_HUNGER);
+    *sprinting = forward && fed && (*sprinting || keys.pressed(KeyCode::ControlLeft));
     let sneak = keys.pressed(KeyCode::ShiftLeft);
     let speed = match (body.flying, *sprinting, sneak) {
         (true, true, _) => FLY_SPRINT_SPEED,

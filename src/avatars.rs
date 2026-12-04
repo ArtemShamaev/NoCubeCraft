@@ -113,7 +113,7 @@ fn pose(avatars: Query<(&Avatar, &Dressed)>, mut models: Query<&mut Transform>) 
         let Ok(mut transform) = models.get_mut(dressed.model) else { continue };
         // Models face +Z; players look towards -Z.
         let facing = Quat::from_rotation_y(std::f32::consts::PI);
-        let (rotation, lift) = if avatar.look.asleep {
+        let (rotation, lift) = if avatar.look.asleep || avatar.look.dead {
             (facing * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2), Vec3::new(0.0, -0.2, -0.9))
         } else {
             (facing, Vec3::ZERO)
@@ -135,7 +135,7 @@ fn animate(
         dressed.last = transform.translation;
         dressed.speed += (speed - dressed.speed) * (1.0 - (-6.0 * dt).exp());
         let wanted = match dressed.speed {
-            _ if avatar.look.asleep => 0,
+            _ if avatar.look.asleep || avatar.look.dead => 0,
             s if s > 5.0 => 2,
             s if s > 0.4 => 1,
             _ => 0,
@@ -153,7 +153,7 @@ fn animate(
 /// Shows the item in hand, held out in front of the right hand.
 fn hold(mut commands: Commands, mut avatars: Query<(Entity, &Avatar, &mut Dressed)>, mut looks: ItemLooks) {
     for (owner, avatar, mut dressed) in &mut avatars {
-        let wanted = avatar.look.held.filter(|_| !avatar.look.asleep);
+        let wanted = avatar.look.held.filter(|_| !avatar.look.asleep && !avatar.look.dead);
         if dressed.held.map(|(item, _)| item) == wanted {
             continue;
         }

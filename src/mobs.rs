@@ -1,5 +1,6 @@
-//! Creatures: farm animals graze by day, monsters hunt the player at night; which ones
-//! depends on the biome. Wolves fed bones become dogs, and the Warden guards the Shards.
+//! Creatures: farm animals graze by day, monsters hunt the player at night and in dark caves;
+//! which ones depends on the biome. Wolves fed bones become dogs. In the Nether, zombie pigmen
+//! leave you alone until you hit one, and ghasts float about spitting fireballs.
 
 use std::f32::consts::TAU;
 
@@ -13,19 +14,21 @@ use bevy_replicon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppState, Creative, Mode,
+    AppState, Creative,
     archery::Shoot,
     body::{Body, Layer, MoveBodies},
     drops::Drop,
-    goals::Goals,
+    explosions::Explode,
     hud::Toast,
     items::{Item, PropKind},
     net::{self, AvatarOf, Notice},
     player::{self, Player},
     props::{Prop, TORCH_SAFE_RADIUS},
     sky::TimeOfDay,
+    sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
-    terrain::{Biome, CELL, Material, SEA_LEVEL, SHARDS_ABOVE, SHARDS_Y, Terrain},
+    terrain::{Biome, CELL, LAVA_Y, Material, SEA_LEVEL, Terrain, is_nether},
+    villagers::Villager,
 };
 
 const MAX_ANIMALS: usize = 8;
@@ -53,6 +56,22 @@ const DOG_CATCH_UP: f32 = 28.0;
 const DOG_GUARD: f32 = 12.0;
 /// Chance that a bone wins a wolf over.
 const TAME_CHANCE: f32 = 0.34;
+/// A creeper this close starts hissing; it goes off after the fuse, unless left far behind.
+const CREEPER_NEAR: f32 = 2.4;
+const CREEPER_FAR: f32 = 5.0;
+const CREEPER_FUSE: f32 = 1.5;
+const CREEPER_BLAST: f32 = 2.5;
+/// Ghasts spit fireballs this fast and this often, and keep this far up.
+const FIREBALL_SPEED: f32 = 14.0;
+const GHAST_SHOT_SECS: f32 = 3.5;
+const GHAST_ALTITUDE: (f32, f32) = (5.0, 14.0);
+/// Angry pigmen tell others this close, and stay angry this long.
+const PIGMAN_ALERT: f32 = 16.0;
+const ANGER_SECS: f32 = 40.0;
+/// Health per second lost in lava by those not born to it.
+const LAVA_BURN: f32 = 4.0;
+/// Below the surface by this much counts as a cave, where monsters come out by day too.
+const CAVE_DEPTH: f32 = 8.0;
 
 pub struct MobsPlugin;
 
@@ -61,11 +80,9 @@ impl Plugin for MobsPlugin {
         app.add_client_message::<Summon>(Channel::Ordered)
             .add_mapped_client_message::<Attack>(Channel::Ordered)
             .add_mapped_client_message::<Order>(Channel::Ordered)
-            .add_server_message::<Won>(Channel::Ordered)
             .replicate::<Mob>()
             .add_observer(dress_mob)
             .add_systems(Startup, setup)
-            .add_systems(Update, celebrate.run_if(in_state(AppState::Game)))
             .add_systems(
                 Update,
                 (summon, bring_dogs, take_orders).run_if(in_state(AppState::Game)).run_if(crate::net::authority),
@@ -80,7 +97,7 @@ impl Plugin for MobsPlugin {
                     .run_if(crate::net::authority),
             )
             .add_systems(Update, die.after(MoveBodies).run_if(in_state(AppState::Game)).run_if(crate::net::authority))
-            .add_systems(Update, animate.after(MoveBodies).run_if(in_state(AppState::Game)));
+            .add_systems(Update, (animate, swell).after(MoveBodies).run_if(in_state(AppState::Game)));
     }
 }
 
@@ -94,7 +111,9 @@ pub enum MobKind {
     Spider,
     Wolf,
     Skeleton,
-    Warden,
+    Pigman,
+    Ghast,
+    Creeper,
 }
 
 /// What makes each kind of creature different.
@@ -109,13 +128,22 @@ pub struct Species {
     pub damage: f32,
     /// Items dropped: item, at least, at most.
     drops: &'static [(Item, u32, u32)],
+    /// A glTF file, or empty for creatures put together from simple shapes.
     model: &'static str,
+    /// Leaves players alone until hurt.
+    neutral: bool,
+    /// Floats instead of walking.
+    flying: bool,
+    /// Lava doesn't hurt it.
+    fireproof: bool,
+    /// Recolours the model.
+    tint: Option<[f32; 3]>,
     /// Clip indices in the glTF file: idle, walk, run, attack, hurt, death.
     clips: [usize; 6],
     scale: f32,
 }
 
-/// A creature to put into the world right away (the `summon` cheat, the altar).
+/// A creature to put into the world right away (the `summon` cheat).
 #[derive(Message, Serialize, Deserialize)]
 pub struct Summon {
     pub kind: MobKind,
@@ -126,17 +154,6 @@ pub struct Summon {
 fn summon(mut commands: Commands, mut summons: MessageReader<FromClient<Summon>>) {
     for s in summons.read() {
         spawn_mob(&mut commands, Mob::new(s.message.kind), s.message.at, s.message.yaw);
-    }
-}
-
-/// The Warden has fallen: everyone in the world has won.
-#[derive(Message, Serialize, Deserialize)]
-pub struct Won;
-
-fn celebrate(mut won: MessageReader<Won>, mut goals: ResMut<Goals>, mut mode: ResMut<NextState<Mode>>) {
-    if won.read().last().is_some() {
-        goals.win();
-        mode.set(Mode::Credits);
     }
 }
 
@@ -205,7 +222,7 @@ impl MobKind {
         MobKind::ALL.into_iter().find(|k| format!("{k:?}").eq_ignore_ascii_case(name))
     }
 
-    pub const ALL: [MobKind; 9] = [
+    pub const ALL: [MobKind; 11] = [
         MobKind::Sheep,
         MobKind::Zombie,
         MobKind::Cow,
@@ -214,7 +231,9 @@ impl MobKind {
         MobKind::Spider,
         MobKind::Wolf,
         MobKind::Skeleton,
-        MobKind::Warden,
+        MobKind::Pigman,
+        MobKind::Ghast,
+        MobKind::Creeper,
     ];
 
     pub fn species(self) -> &'static Species {
@@ -230,6 +249,10 @@ impl MobKind {
                 model: "models/sheep.glb",
                 clips: [3, 7, 6, 1, 1, 0],
                 scale: 0.55,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
             MobKind::Cow => &Species {
                 health: 10.0,
@@ -242,6 +265,10 @@ impl MobKind {
                 model: "models/cow.glb",
                 clips: [12, 9, 4, 0, 6, 2],
                 scale: 0.3,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
             MobKind::Pig => &Species {
                 health: 10.0,
@@ -254,6 +281,10 @@ impl MobKind {
                 model: "models/pig.glb",
                 clips: [2, 7, 6, 1, 1, 0],
                 scale: 0.55,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
             MobKind::Chicken => &Species {
                 health: 4.0,
@@ -266,6 +297,10 @@ impl MobKind {
                 model: "models/chicken.glb",
                 clips: [3, 4, 4, 0, 0, 1],
                 scale: 0.48,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
             MobKind::Zombie => &Species {
                 health: 20.0,
@@ -274,10 +309,14 @@ impl MobKind {
                 walk: 1.2,
                 run: 3.0,
                 damage: 2.0,
-                drops: &[],
+                drops: &[(Item::RottenFlesh, 0, 2)],
                 model: "models/zombie.glb",
                 clips: [3, 6, 5, 0, 2, 1],
                 scale: 0.62,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
             MobKind::Spider => &Species {
                 health: 14.0,
@@ -290,6 +329,10 @@ impl MobKind {
                 model: "models/spider.glb",
                 clips: [2, 4, 4, 0, 0, 1],
                 scale: 0.42,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
             MobKind::Wolf => &Species {
                 health: 12.0,
@@ -302,6 +345,10 @@ impl MobKind {
                 model: "models/wolf.glb",
                 clips: [11, 8, 3, 0, 5, 1],
                 scale: 0.36,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
             MobKind::Skeleton => &Species {
                 health: 16.0,
@@ -314,29 +361,65 @@ impl MobKind {
                 model: "models/skeleton.glb",
                 clips: [3, 6, 5, 0, 2, 1],
                 scale: 0.62,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
-            MobKind::Warden => &Species {
-                health: 220.0,
-                radius: 0.8,
-                height: 4.0,
-                walk: 1.6,
-                run: 3.4,
-                damage: 5.0,
-                drops: &[(Item::Heart, 1, 1), (Item::Bone, 6, 10)],
-                model: "models/skeleton.glb",
+            MobKind::Pigman => &Species {
+                health: 20.0,
+                radius: 0.35,
+                height: 1.8,
+                walk: 1.2,
+                run: 3.6,
+                damage: 4.0,
+                drops: &[(Item::RottenFlesh, 0, 1), (Item::Gunpowder, 0, 1)],
+                model: "models/zombie.glb",
                 clips: [3, 6, 5, 0, 2, 1],
-                scale: 1.4,
+                scale: 0.62,
+                neutral: true,
+                flying: false,
+                fireproof: true,
+                tint: Some([2.7, 0.8, 1.0]),
+            },
+            MobKind::Ghast => &Species {
+                health: 10.0,
+                radius: 1.3,
+                height: 3.2,
+                walk: 1.5,
+                run: 2.5,
+                damage: 6.0,
+                drops: &[(Item::Gunpowder, 0, 2)],
+                model: "",
+                clips: [0; 6],
+                scale: 1.0,
+                neutral: false,
+                flying: true,
+                fireproof: true,
+                tint: None,
+            },
+            MobKind::Creeper => &Species {
+                health: 20.0,
+                radius: 0.3,
+                height: 1.7,
+                walk: 1.0,
+                run: 2.9,
+                damage: 1.0,
+                drops: &[(Item::Gunpowder, 0, 2)],
+                model: "",
+                clips: [0; 6],
+                scale: 1.0,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
             },
         }
     }
 
-    pub fn hostile(self) -> bool {
+    /// One of the monsters, as opposed to animals, whether it's after anyone right now or not.
+    pub fn monster(self) -> bool {
         self.species().damage > 0.0
-    }
-
-    /// Shoots arrows rather than biting (the Warden does both).
-    fn archer(self) -> bool {
-        matches!(self, MobKind::Skeleton | MobKind::Warden)
     }
 }
 
@@ -361,6 +444,10 @@ pub struct Mob {
     since_attack: f32,
     /// Counts down while the death animation plays.
     dying: Option<f32>,
+    /// Seconds a neutral creature stays angry after being hurt.
+    pub angry: f32,
+    /// Seconds a creeper has been hissing.
+    pub fuse: Option<f32>,
 }
 
 impl Mob {
@@ -377,6 +464,8 @@ impl Mob {
             heading: Vec3::ZERO,
             since_attack: 9.0,
             dying: None,
+            angry: 0.0,
+            fuse: None,
         }
     }
 
@@ -386,7 +475,7 @@ impl Mob {
 
     /// Whether it attacks the player.
     pub fn hostile(&self) -> bool {
-        self.kind.hostile() && !self.tame
+        self.kind.monster() && !self.tame && (!self.kind.species().neutral || self.angry > 0.0)
     }
 
     /// Takes a hit from the player (or their dog, or arrow) at `from`.
@@ -398,10 +487,9 @@ impl Mob {
         self.flash = 0.25;
         self.scared = 6.0;
         self.by_player = true;
-        // The Warden is too heavy to knock about.
-        let knock = if self.kind == MobKind::Warden { 0.15 } else { 1.0 };
+        self.angry = ANGER_SECS;
         let away = (at - from).with_y(0.0).normalize_or_zero();
-        body.velocity = (away * 6.0 + Vec3::Y * 4.5) * knock;
+        body.velocity = away * 6.0 + Vec3::Y * 4.5;
         body.ground_normal = None;
     }
 
@@ -467,22 +555,43 @@ struct Model {
     scale: f32,
 }
 
-/// One model per kind, in `MobKind::ALL` order.
+/// One model per kind, in `MobKind::ALL` order; creatures made of shapes have none.
 #[derive(Resource)]
-struct MobModels(Vec<Model>);
+struct MobModels(Vec<Option<Model>>);
 
 impl MobModels {
-    fn get(&self, kind: MobKind) -> &Model {
-        &self.0[kind as usize]
+    fn get(&self, kind: MobKind) -> Option<&Model> {
+        self.0[kind as usize].as_ref()
     }
 }
 
-fn setup(mut commands: Commands, server: Res<AssetServer>, mut graphs: ResMut<Assets<AnimationGraph>>) {
+/// Meshes and colours of the creatures made of simple shapes.
+#[derive(Resource)]
+struct Shapes {
+    ball: Handle<Mesh>,
+    limb: Handle<Mesh>,
+    block: Handle<Mesh>,
+    ghast: Handle<StandardMaterial>,
+    creeper: Handle<StandardMaterial>,
+    creeper_dark: Handle<StandardMaterial>,
+    dark: Handle<StandardMaterial>,
+}
+
+fn setup(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    mut graphs: ResMut<Assets<AnimationGraph>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
     let mut load = |kind: MobKind| {
         let Species { model: path, clips, scale, .. } = *kind.species();
+        if path.is_empty() {
+            return None;
+        }
         let (graph, nodes) =
             AnimationGraph::from_clips(clips.map(|i| server.load(GltfAssetLabel::Animation(i).from_asset(path))));
-        Model {
+        Some(Model {
             scene: server.load(GltfAssetLabel::Scene(0).from_asset(path)),
             graph: graphs.add(graph),
             idle: nodes[0],
@@ -492,9 +601,25 @@ fn setup(mut commands: Commands, server: Res<AssetServer>, mut graphs: ResMut<As
             hurt: nodes[4],
             death: nodes[5],
             scale,
-        }
+        })
     };
     commands.insert_resource(MobModels(MobKind::ALL.map(&mut load).into()));
+    let mut color = |r: f32, g: f32, b: f32, roughness: f32| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(r, g, b),
+            perceptual_roughness: roughness,
+            ..default()
+        })
+    };
+    commands.insert_resource(Shapes {
+        ball: meshes.add(Sphere::new(0.5).mesh().ico(3).expect("small subdivision count")),
+        limb: meshes.add(Capsule3d::new(0.5, 1.0)),
+        block: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+        ghast: color(0.93, 0.93, 0.91, 0.6),
+        creeper: color(0.32, 0.62, 0.24, 0.9),
+        creeper_dark: color(0.18, 0.4, 0.14, 0.9),
+        dark: color(0.05, 0.05, 0.05, 0.9),
+    });
 }
 
 /// Links a mob to the animation player inside its model, once the model has spawned.
@@ -507,9 +632,15 @@ struct Animated {
     speed: f32,
 }
 
+/// The parent of a shape-built creature's parts.
+#[derive(Component)]
+struct Shaped(Entity);
+
 /// A creature that thinks: only where the world is owned. Its looks come from [`dress_mob`].
 fn spawn_mob(commands: &mut Commands, mob: Mob, at: Vec3, yaw: f32) {
-    let body = Body::new(mob.kind.species().radius, mob.kind.species().height);
+    let species = mob.kind.species();
+    let mut body = Body::new(species.radius, species.height);
+    body.flying = species.flying;
     commands.spawn((
         DespawnOnExit(AppState::Game),
         Replicated,
@@ -520,14 +651,25 @@ fn spawn_mob(commands: &mut Commands, mob: Mob, at: Vec3, yaw: f32) {
 }
 
 /// Model and collider for a creature, on the host and on every guest.
-fn dress_mob(add: On<Add<Mob>>, mut commands: Commands, mobs: Query<&Mob>, models: Res<MobModels>) {
+fn dress_mob(
+    add: On<Add<Mob>>,
+    mut commands: Commands,
+    mobs: Query<&Mob>,
+    models: Res<MobModels>,
+    shapes: Res<Shapes>,
+) {
     let Ok(mob) = mobs.get(add.entity) else { return };
     let kind = mob.kind;
-    let shape = Body::new(kind.species().radius, kind.species().height);
+    let species = kind.species();
+    let shape = Body::new(species.radius, species.height);
     let collider = Collider::compound(vec![(shape.center_offset(), Quat::IDENTITY, shape.collider())]);
-    let model = models.get(kind);
     let mob = add.entity;
     commands.entity(mob).insert((RigidBody::Kinematic, collider, Visibility::default()));
+    let Some(model) = models.get(kind) else {
+        build(&mut commands, mob, kind, &shapes);
+        return;
+    };
+    let tint = species.tint;
     // Models face +Z; mobs walk towards -Z.
     commands
         .spawn((
@@ -540,8 +682,19 @@ fn dress_mob(add: On<Add<Mob>>, mut commands: Commands, mobs: Query<&Mob>, model
                   mut commands: Commands,
                   models: Res<MobModels>,
                   children: Query<&Children>,
-                  mut players: Query<&mut AnimationPlayer>| {
-                let model = models.get(kind);
+                  mut players: Query<&mut AnimationPlayer>,
+                  mut looks: Query<&mut MeshMaterial3d<StandardMaterial>>,
+                  mut materials: ResMut<Assets<StandardMaterial>>| {
+                let Some(model) = models.get(kind) else { return };
+                if let Some([r, g, b]) = tint {
+                    for child in children.iter_descendants(ready.entity) {
+                        let Ok(mut look) = looks.get_mut(child) else { continue };
+                        let Some(mut material) = materials.get(&look.0).cloned() else { continue };
+                        let c = material.base_color.to_linear();
+                        material.base_color = Color::linear_rgba(c.red * r, c.green * g, c.blue * b, c.alpha);
+                        look.0 = materials.add(material);
+                    }
+                }
                 for child in children.iter_descendants(ready.entity) {
                     if let Ok(mut player) = players.get_mut(child) {
                         player.play(model.idle).repeat();
@@ -557,6 +710,64 @@ fn dress_mob(add: On<Add<Mob>>, mut commands: Commands, mobs: Query<&Mob>, model
                 }
             },
         );
+}
+
+/// Ghasts and creepers, put together from balls, capsules and blocks, facing -Z like the mobs.
+fn build(commands: &mut Commands, mob: Entity, kind: MobKind, s: &Shapes) {
+    let root = commands.spawn((Transform::default(), Visibility::default(), ChildOf(mob))).id();
+    let mut part = |mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, at: Vec3, size: Vec3| {
+        commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(at).with_scale(size),
+            ChildOf(root),
+        ));
+    };
+    match kind {
+        MobKind::Ghast => {
+            part(&s.ball, &s.ghast, Vec3::Y * 2.0, Vec3::splat(2.6));
+            for i in 0..9 {
+                let (x, z) = ((i % 3) as f32 - 1.0, (i / 3) as f32 - 1.0);
+                let length = 0.45 + 0.15 * ((i * 7 % 5) as f32);
+                part(&s.limb, &s.ghast, Vec3::new(x * 0.6, 1.0 - length, z * 0.6), Vec3::new(0.15, length, 0.15));
+            }
+            // Eyes shut tight and a wailing mouth.
+            for x in [-0.45, 0.45] {
+                part(&s.block, &s.dark, Vec3::new(x, 2.3, -1.2), Vec3::new(0.42, 0.08, 0.25));
+            }
+            part(&s.block, &s.dark, Vec3::new(0.0, 1.65, -1.22), Vec3::new(0.35, 0.28, 0.25));
+        }
+        _ => {
+            part(&s.limb, &s.creeper, Vec3::Y * 0.85, Vec3::new(0.48, 0.42, 0.34));
+            part(&s.block, &s.creeper, Vec3::Y * 1.5, Vec3::splat(0.55));
+            for x in [-0.12, 0.12] {
+                part(&s.block, &s.dark, Vec3::new(x, 1.58, -0.276), Vec3::new(0.13, 0.13, 0.01));
+            }
+            part(&s.block, &s.dark, Vec3::new(0.0, 1.43, -0.276), Vec3::new(0.12, 0.2, 0.01));
+            for x in [-0.14, 0.14] {
+                for z in [-0.14, 0.14] {
+                    part(&s.block, &s.creeper_dark, Vec3::new(x, 0.17, z), Vec3::new(0.18, 0.34, 0.18));
+                }
+            }
+        }
+    }
+    commands.entity(mob).insert(Shaped(root));
+}
+
+/// Shape-built creatures can't play clips: ghasts bob, creepers swell before they blow, and
+/// the dead topple over.
+fn swell(time: Res<Time>, mobs: Query<(Entity, &Mob, &Shaped)>, mut parts: Query<&mut Transform>) {
+    for (entity, mob, shaped) in &mobs {
+        let Ok(mut t) = parts.get_mut(shaped.0) else { continue };
+        let phase = time.elapsed_secs() * 1.7 + (entity.index_u32() % 13) as f32;
+        let fuse = mob.fuse.map_or(0.0, |f| (f / CREEPER_FUSE).min(1.0));
+        let flicker = if fuse > 0.0 { 1.0 + 0.05 * (time.elapsed_secs() * 20.0).sin() } else { 1.0 };
+        t.scale = Vec3::splat((1.0 + 0.25 * fuse) * flicker);
+        t.translation.y = if mob.kind == MobKind::Ghast { 0.15 * phase.sin() } else { 0.0 };
+        if let Some(left) = mob.dying {
+            t.rotation = Quat::from_rotation_z((1.0 - left / DEATH_SECS).clamp(0.0, 1.0) * 1.5);
+        }
+    }
 }
 
 fn spawn_mobs(
@@ -577,59 +788,77 @@ fn spawn_mobs(
     // Creatures come to life around one of the players, a different one each time.
     let around: Vec<Vec3> = guests.iter().map(|t| t.translation).chain([player.translation]).collect();
     let center = around[(rand01(seed ^ 0x7f4a) * around.len() as f32) as usize % around.len()];
-    // Only skeletons roam the Shards, by day and night alike.
-    let shards = player::in_shards(center);
-    let night = time_of_day.is_night() || shards;
+    let nether = is_nether(center);
+    // Deep in caves it's always night.
+    let cave = !nether && center.y < terrain.surface_height(center.x, center.z) - CAVE_DEPTH;
+    let night = time_of_day.is_night() || nether || cave;
     let (timer, period, max) = if night {
         (&mut *monster_timer, MONSTER_SPAWN_SECS, MAX_MONSTERS)
     } else {
         (&mut *animal_timer, ANIMAL_SPAWN_SECS, MAX_ANIMALS)
     };
     *timer += dt;
-    if *timer < period || mobs.iter().filter(|m| !m.tame && m.hostile() == night).count() >= max {
+    if *timer < period || mobs.iter().filter(|m| !m.tame && m.kind.monster() == night).count() >= max {
         return;
     }
     *timer = 0.0;
 
     let angle = rand01(seed) * TAU;
-    let distance = SPAWN_MIN_DISTANCE + rand01(seed ^ 0x9e37) * (SPAWN_MAX_DISTANCE - SPAWN_MIN_DISTANCE);
+    let (near, far) = if cave { (8.0, 20.0) } else { (SPAWN_MIN_DISTANCE, SPAWN_MAX_DISTANCE) };
+    let distance = near + rand01(seed ^ 0x9e37) * (far - near);
     let xz = center + Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
     // Each biome has its own creatures.
     let pick = |kinds: &[MobKind]| kinds.get((rand01(seed ^ 0x3c6e) * kinds.len() as f32) as usize).copied();
+    use MobKind::*;
     let kind = match (night, terrain.biome(xz.x, xz.z)) {
-        _ if shards => Some(MobKind::Skeleton),
-        (false, Biome::Plains | Biome::Forest) => pick(&[MobKind::Sheep, MobKind::Cow, MobKind::Pig, MobKind::Chicken]),
-        (false, Biome::Savanna) => pick(&[MobKind::Cow, MobKind::Sheep]),
-        (false, Biome::Swamp) => pick(&[MobKind::Pig, MobKind::Chicken]),
-        (false, Biome::Taiga | Biome::Snowy) => pick(&[MobKind::Sheep]),
+        _ if nether => pick(&[Pigman, Pigman, Pigman, Ghast]),
+        _ if cave => pick(&[Zombie, Skeleton, Spider, Creeper]),
+        (false, Biome::Plains | Biome::Forest) => pick(&[Sheep, Cow, Pig, Chicken]),
+        (false, Biome::Savanna) => pick(&[Cow, Sheep]),
+        (false, Biome::Swamp) => pick(&[Pig, Chicken]),
+        (false, Biome::Taiga | Biome::Snowy) => pick(&[Sheep]),
         (false, Biome::Desert) => None,
-        (true, Biome::Taiga | Biome::Snowy) => {
-            pick(&[MobKind::Wolf, MobKind::Wolf, MobKind::Zombie, MobKind::Skeleton])
-        }
-        (true, _) => pick(&[MobKind::Zombie, MobKind::Zombie, MobKind::Spider, MobKind::Skeleton]),
+        (true, Biome::Taiga | Biome::Snowy) => pick(&[Wolf, Wolf, Zombie, Skeleton, Creeper]),
+        (true, _) => pick(&[Zombie, Zombie, Spider, Skeleton, Creeper]),
     };
     let Some(kind) = kind else { return };
-    let top = if shards { SHARDS_Y + SHARDS_ABOVE } else { terrain.surface_height(xz.x, xz.z) + 20.0 };
-    if !terrain.is_ready_around(xz.with_y(top - 20.0)) {
+    let solid = |p: Vec3| !terrain.block((p / CELL).floor().as_ivec3()).is_air();
+    let at = if kind.species().flying {
+        // Ghasts appear in the open, with room for their bulk.
+        let at = xz.with_y(center.y + 6.0 + rand01(seed ^ 0x51) * 8.0);
+        let room = [Vec3::ZERO, Vec3::X * 1.6, Vec3::NEG_X * 1.6, Vec3::Z * 1.6, Vec3::NEG_Z * 1.6, Vec3::Y * 3.0];
+        if at.y < LAVA_Y + 2.0 || room.iter().any(|o| solid(at + *o)) {
+            return;
+        }
+        at
+    } else {
+        let underground = nether || cave;
+        let top = if underground { center.y + 8.0 } else { terrain.surface_height(xz.x, xz.z) + 20.0 };
+        let reach = if underground { 16.0 } else { 60.0 };
+        if !terrain.is_ready_around(xz.with_y(top - reach / 3.0)) {
+            return;
+        }
+        // Land on whatever is actually there now, edits included.
+        let filter = SpatialQueryFilter::from_mask(Layer::Solid);
+        let Some(hit) = spatial_query.cast_ray(xz.with_y(top), Dir3::NEG_Y, reach, true, &filter) else { return };
+        let ground = xz.with_y(top - hit.distance);
+        if hit.normal.y < 0.7 || (!underground && ground.y < SEA_LEVEL + 0.5) || (nether && ground.y < LAVA_Y + 0.3) {
+            return;
+        }
+        if (1..8).any(|k| solid(ground + Vec3::Y * (k as f32 * CELL))) {
+            return;
+        }
+        let under = terrain.block(((ground - Vec3::Y * 0.1) / CELL).floor().as_ivec3()).material;
+        if !kind.monster() && under != Material::Grass {
+            return;
+        }
+        ground + Vec3::Y * 0.05
+    };
+    let lit = props.iter().any(|(p, t)| p.0 == PropKind::Torch && t.translation.distance(at) < TORCH_SAFE_RADIUS);
+    if kind.monster() && lit {
         return;
     }
-    // Land on whatever is actually there now, edits included.
-    let filter = SpatialQueryFilter::from_mask(Layer::Solid);
-    let Some(hit) = spatial_query.cast_ray(xz.with_y(top), Dir3::NEG_Y, 60.0, true, &filter) else { return };
-    let ground = xz.with_y(top - hit.distance);
-    if hit.normal.y < 0.7 || ground.y < SEA_LEVEL + 0.5 {
-        return;
-    }
-    if !kind.hostile()
-        && terrain.block(((ground - Vec3::Y * 0.1) / CELL).floor().as_ivec3()).material != Material::Grass
-    {
-        return;
-    }
-    let lit = props.iter().any(|(p, t)| p.0 == PropKind::Torch && t.translation.distance(ground) < TORCH_SAFE_RADIUS);
-    if kind.hostile() && lit {
-        return;
-    }
-    spawn_mob(&mut commands, Mob::new(kind), ground + Vec3::Y * 0.05, angle);
+    spawn_mob(&mut commands, Mob::new(kind), at, angle);
 }
 
 /// Picks a direction to stroll in, or stands still, for a few seconds.
@@ -643,6 +872,14 @@ fn wander(mob: &mut Mob, seed: u32) {
     };
 }
 
+/// Whom a monster is after.
+#[derive(Clone, Copy, PartialEq)]
+enum Prey {
+    Host,
+    Guest(ClientId),
+    Villager(Entity),
+}
+
 fn think(
     mut commands: Commands,
     time: Res<Time>,
@@ -652,50 +889,79 @@ fn think(
     mut mobs: Query<(Entity, &mut Mob, &mut Body, &mut Transform), Without<Player>>,
     mut player: Single<(&Transform, Option<&mut Body>), With<Player>>,
     guests: Query<(&Transform, &AvatarOf), (Without<Player>, Without<Mob>)>,
-    (mut shots, mut hurts): (MessageWriter<Shoot>, MessageWriter<ToClients<Hurt>>),
+    mut villagers: Query<(Entity, &Transform, &mut Villager), (Without<Player>, Without<Mob>)>,
+    (mut shots, mut hurts, mut explode, mut sounds): (
+        MessageWriter<Shoot>,
+        MessageWriter<ToClients<Hurt>>,
+        MessageWriter<Explode>,
+        MessageWriter<PlaySound>,
+    ),
 ) {
     let dt = time.delta_secs();
     let (player_transform, player_body) = &mut *player;
     let target = player_transform.translation;
     let ready = player_body.is_some();
-    // Everyone a monster may go for: guests are `Some` of how to reach them.
-    let mut prey: Vec<(Vec3, Option<ClientId>)> = guests.iter().map(|(t, a)| (t.translation, Some(a.0))).collect();
+    let mut prey: Vec<(Vec3, Prey)> = guests.iter().map(|(t, a)| (t.translation, Prey::Guest(a.0))).collect();
     if ready {
-        prey.push((target, None));
+        prey.push((target, Prey::Host));
     }
     if creative.0 {
         prey.clear();
     }
+    let townsfolk: Vec<(Vec3, Prey)> = villagers.iter().map(|(e, t, _)| (t.translation, Prey::Villager(e))).collect();
     let everyone: Vec<Vec3> = guests.iter().map(|(t, _)| t.translation).chain([target]).collect();
-    let enemies: Vec<(Entity, Vec3)> = mobs
+    let enemies: Vec<(Entity, Vec3)> =
+        mobs.iter().filter(|(_, m, ..)| m.alive() && m.hostile()).map(|(e, _, _, t)| (e, t.translation)).collect();
+    let angry: Vec<Vec3> = mobs
         .iter()
-        .filter(|(_, m, ..)| m.alive() && m.hostile() && m.kind != MobKind::Warden)
-        .map(|(e, _, _, t)| (e, t.translation))
+        .filter(|(_, m, ..)| m.kind == MobKind::Pigman && m.angry > 0.0)
+        .map(|(.., t)| t.translation)
         .collect();
     let mut bites = Vec::new();
+    let mut villager_bites = Vec::new();
 
     for (entity, mut mob, mut body, mut transform) in &mut mobs {
         let here = transform.translation;
-        let nearest = prey.iter().min_by(|a, b| a.0.distance(here).total_cmp(&b.0.distance(here)));
-        let (to_player, who) = nearest.map_or((target - here, None), |&(at, who)| (at - here, Some(who)));
+        let closest = |list: &[(Vec3, Prey)]| {
+            list.iter().copied().min_by(|a, b| a.0.distance(here).total_cmp(&b.0.distance(here)))
+        };
+        // Zombies go for villagers as well as players.
+        let nearest = match (closest(&prey), mob.kind == MobKind::Zombie) {
+            (p, true) => [p, closest(&townsfolk)]
+                .into_iter()
+                .flatten()
+                .min_by(|a, b| a.0.distance(here).total_cmp(&b.0.distance(here))),
+            (p, false) => p,
+        };
+        let (to_player, who) = nearest.map_or((target - here, None), |(at, who)| (at - here, Some(who)));
         let alive = who.is_some();
         let far = everyone.iter().all(|p| p.distance(here) > DESPAWN_DISTANCE);
-        if far && !mob.tame && mob.kind != MobKind::Warden {
+        if far && !mob.tame {
             commands.entity(entity).despawn();
             continue;
         }
         mob.flash = (mob.flash - dt).max(0.0);
         mob.scared = (mob.scared - dt).max(0.0);
+        mob.angry = (mob.angry - dt).max(0.0);
         mob.timer -= dt;
         mob.since_attack += dt;
         if !mob.alive() {
             body.wish = Vec3::ZERO;
             body.jump = false;
+            body.descend = false;
             continue;
+        }
+        let species = mob.kind.species();
+        if body.in_lava && !species.fireproof {
+            mob.health -= LAVA_BURN * dt;
+            mob.flash = mob.flash.max(0.05);
+        }
+        // Pigmen stand up for each other.
+        if species.neutral && mob.angry <= 0.0 && angry.iter().any(|p| p.distance(here) < PIGMAN_ALERT) {
+            mob.angry = ANGER_SECS * 0.75;
         }
         let seed = (entity.to_bits() as u32).wrapping_mul(2_654_435_761) ^ (time.elapsed_secs() * 10.0) as u32;
 
-        let species = mob.kind.species();
         let flat = to_player.with_y(0.0);
         let mut wish = mob.heading;
         if mob.tame {
@@ -727,7 +993,7 @@ fn think(
                 wish = heel.normalize_or_zero() * speed;
             }
         } else if !mob.hostile() {
-            if mob.scared > 0.0 {
+            if mob.scared > 0.0 && !mob.kind.monster() {
                 wish = -flat.normalize_or_zero() * species.run;
             } else if mob.timer <= 0.0 {
                 wander(&mut mob, seed);
@@ -736,52 +1002,103 @@ fn think(
         } else if alive && to_player.length() < SIGHT {
             let toward = flat.normalize_or_zero();
             let distance = flat.length();
-            if mob.kind.archer() && (mob.kind == MobKind::Skeleton || distance > 5.0) {
-                wish = if distance > SHOOT_FAR {
-                    toward * species.run
-                } else if distance < SHOOT_NEAR && mob.kind == MobKind::Skeleton {
-                    -toward * species.walk
-                } else {
-                    Vec3::ZERO
-                };
-                let eye = here + Vec3::Y * species.height * 0.85;
-                let chest = here + to_player + Vec3::Y * player::HEIGHT * 0.6;
-                let line = chest - eye;
-                if mob.timer <= 0.0 && terrain.raycast(eye, line, line.length()).is_none() {
-                    let warden = mob.kind == MobKind::Warden;
-                    mob.timer = if warden { 1.6 } else { 2.2 };
-                    mob.since_attack = 0.0;
-                    // Aim a little high: the arrow drops on its way.
-                    let gravity = if here.y > SHARDS_Y - 500.0 { 9.0 } else { 20.0 };
-                    let flight = line.length() / ARROW_SPEED;
-                    let velocity = line / flight + Vec3::Y * 0.5 * gravity * flight;
-                    let spread: &[f32] = if warden { &[-0.12, 0.0, 0.12] } else { &[0.0] };
-                    for turn in spread {
-                        let velocity = Quat::from_rotation_y(*turn) * velocity;
-                        shots.write(Shoot { from: eye, velocity, damage: species.damage * 0.7, by_player: false });
+            let chest = here + to_player + Vec3::Y * player::HEIGHT * 0.6;
+            match mob.kind {
+                MobKind::Skeleton => {
+                    wish = if distance > SHOOT_FAR {
+                        toward * species.run
+                    } else if distance < SHOOT_NEAR {
+                        -toward * species.walk
+                    } else {
+                        Vec3::ZERO
+                    };
+                    let eye = here + Vec3::Y * species.height * 0.85;
+                    let line = chest - eye;
+                    if mob.timer <= 0.0 && terrain.raycast(eye, line, line.length()).is_none() {
+                        mob.timer = 2.2;
+                        mob.since_attack = 0.0;
+                        // Aim a little high: the arrow drops on its way.
+                        let flight = line.length() / ARROW_SPEED;
+                        let velocity = line / flight + Vec3::Y * 0.5 * 20.0 * flight;
+                        shots.write(Shoot {
+                            from: eye,
+                            velocity,
+                            damage: species.damage * 0.7,
+                            by_player: false,
+                            fire: false,
+                        });
                     }
                 }
-            } else {
-                wish = toward * species.run;
-                if distance < species.radius + 1.15 && to_player.y.abs() < 2.0 + species.height * 0.5 {
-                    wish = Vec3::ZERO;
-                    if mob.timer <= 0.0 {
-                        mob.timer = ATTACK_SECS;
+                MobKind::Ghast => {
+                    wish = if distance < 10.0 {
+                        -toward * species.walk
+                    } else if distance > 26.0 {
+                        toward * species.walk
+                    } else {
+                        mob.heading
+                    };
+                    let mouth = here + Vec3::Y * 1.7 + toward * (species.radius + 0.4);
+                    let line = chest - mouth;
+                    if mob.timer <= 0.0 && terrain.raycast(mouth, line, line.length()).is_none() {
+                        mob.timer = GHAST_SHOT_SECS;
                         mob.since_attack = 0.0;
-                        let push = toward * 5.0 + Vec3::Y * 3.0;
-                        match who.flatten() {
-                            Some(client) => {
-                                hurts.write(ToClients {
-                                    targets: SendTargets::Single(client),
-                                    message: Hurt { amount: species.damage, push },
-                                });
-                            }
-                            None => {
-                                vitals.damage(species.damage);
-                                if let Some(body) = player_body {
-                                    body.velocity += push;
-                                    body.ground_normal = None;
+                        let velocity = line.normalize_or_zero() * FIREBALL_SPEED;
+                        shots.write(Shoot {
+                            from: mouth,
+                            velocity,
+                            damage: species.damage,
+                            by_player: false,
+                            fire: true,
+                        });
+                        sounds.write(PlaySound::at(Sfx::Fireball, mouth));
+                    }
+                    if mob.timer <= 0.0 {
+                        wander(&mut mob, seed);
+                    }
+                }
+                MobKind::Creeper => match mob.fuse {
+                    Some(_) if to_player.length() > CREEPER_FAR => mob.fuse = None,
+                    Some(lit) => {
+                        wish = Vec3::ZERO;
+                        mob.fuse = Some(lit + dt);
+                        if lit + dt >= CREEPER_FUSE {
+                            explode.write(Explode { at: here + Vec3::Y * 0.8, radius: CREEPER_BLAST });
+                            commands.entity(entity).despawn();
+                            continue;
+                        }
+                    }
+                    None => {
+                        wish = toward * species.run;
+                        if to_player.length() < CREEPER_NEAR {
+                            mob.fuse = Some(0.0);
+                            sounds.write(PlaySound::at(Sfx::Fuse, here + Vec3::Y));
+                        }
+                    }
+                },
+                _ => {
+                    wish = toward * species.run;
+                    if distance < species.radius + 1.15 && to_player.y.abs() < 2.0 + species.height * 0.5 {
+                        wish = Vec3::ZERO;
+                        if mob.timer <= 0.0 {
+                            mob.timer = ATTACK_SECS;
+                            mob.since_attack = 0.0;
+                            let push = toward * 5.0 + Vec3::Y * 3.0;
+                            match who {
+                                Some(Prey::Guest(client)) => {
+                                    hurts.write(ToClients {
+                                        targets: SendTargets::Single(client),
+                                        message: Hurt { amount: species.damage, push },
+                                    });
                                 }
+                                Some(Prey::Villager(villager)) => villager_bites.push((villager, species.damage)),
+                                Some(Prey::Host) => {
+                                    vitals.damage(species.damage);
+                                    if let Some(body) = player_body {
+                                        body.velocity += push;
+                                        body.ground_normal = None;
+                                    }
+                                }
+                                None => {}
                             }
                         }
                     }
@@ -793,22 +1110,30 @@ fn think(
         }
 
         let undead = matches!(mob.kind, MobKind::Zombie | MobKind::Skeleton);
-        if undead && !time_of_day.is_night() && !player::in_shards(here) {
+        // Only direct sunlight burns: not in caves, under trees or roofs.
+        if undead
+            && !time_of_day.is_night()
+            && !is_nether(here)
+            && terrain.raycast(here + Vec3::Y * (species.height + 0.1), Vec3::Y, 48.0).is_none()
+        {
             mob.health -= SUNBURN * dt;
             mob.flash = mob.flash.max(0.05);
         }
 
-        // Over the void, nobody walks off an island's edge.
-        if here.y > SHARDS_Y - 500.0 && wish.length() > 0.1 {
-            let ahead = here + wish.normalize() * (species.radius + 0.5) + Vec3::Y * 0.5;
-            if terrain.raycast(ahead, Vec3::NEG_Y, 3.0).is_none() {
-                wish = Vec3::ZERO;
-            }
+        if species.flying {
+            // Keep a good height over the ground, and follow the player up or down.
+            let below = terrain
+                .raycast(here + Vec3::Y * 0.1, Vec3::NEG_Y, GHAST_ALTITUDE.1 + 6.0)
+                .map_or(f32::MAX, |h| h.distance);
+            let roof = terrain.raycast(here + Vec3::Y * species.height, Vec3::Y, 3.0).is_some();
+            let climb = alive && mob.hostile() && to_player.y > 4.0;
+            body.jump = !roof && (below < GHAST_ALTITUDE.0 || climb);
+            body.descend = !body.jump && (roof || below > GHAST_ALTITUDE.1);
+        } else {
+            // Hop when walking into something.
+            let blocked = wish.length() > 0.5 && body.velocity.with_y(0.0).length() < wish.length() * 0.3;
+            body.jump = blocked && body.ground_normal.is_some();
         }
-
-        // Hop when walking into something.
-        let blocked = wish.length() > 0.5 && body.velocity.with_y(0.0).length() < wish.length() * 0.3;
-        body.jump = blocked && body.ground_normal.is_some();
         body.wish = wish;
         // Monsters keep their eyes on the player, archers above all.
         let facing = if mob.hostile() && alive && to_player.length() < SIGHT { flat } else { wish };
@@ -824,6 +1149,11 @@ fn think(
             mob.hit(&mut body, damage, from, transform.translation);
         }
     }
+    for (villager, damage) in villager_bites {
+        if let Ok((_, _, mut v)) = villagers.get_mut(villager) {
+            v.hurt(damage);
+        }
+    }
 }
 
 /// Starts the death animation (and gives loot), then removes the body once it has played.
@@ -831,7 +1161,6 @@ fn die(
     mut commands: Commands,
     time: Res<Time>,
     mut toast: ResMut<Toast>,
-    mut won: MessageWriter<ToClients<Won>>,
     mut drops: MessageWriter<Drop>,
     mut mobs: Query<(Entity, &mut Mob, &Transform)>,
 ) {
@@ -849,9 +1178,6 @@ fn die(
         mob.dying = Some(DEATH_SECS);
         if mob.tame {
             toast.show("Ваш пёс погиб".into());
-        }
-        if mob.kind == MobKind::Warden {
-            won.write(ToClients { targets: SendTargets::All, message: Won });
         }
         // Sunburnt monsters just crumble; only the player's kills give loot.
         if !mob.by_player {
@@ -877,7 +1203,7 @@ fn animate(
 ) {
     let dt = time.delta_secs().max(1e-3);
     for (mob, transform, mut animated) in &mut mobs {
-        let model = models.get(mob.kind);
+        let Some(model) = models.get(mob.kind) else { continue };
         let moved = (transform.translation - animated.last).with_y(0.0).length() / dt;
         animated.last = transform.translation;
         animated.speed += (moved - animated.speed) * (1.0 - (-8.0 * dt).exp());
@@ -886,7 +1212,7 @@ fn animate(
             model.death
         } else if mob.since_attack < 0.6 {
             model.attack
-        } else if mob.flash > 0.1 && mob.kind.hostile() {
+        } else if mob.flash > 0.1 && mob.kind.monster() {
             model.hurt
         } else if speed > 2.6 {
             model.run

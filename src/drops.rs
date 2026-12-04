@@ -12,10 +12,11 @@ use crate::{
     body::Body,
     icons::ItemIcons,
     items::{Inventory, Item, Stack},
-    net::AvatarOf,
+    net::{Avatar, AvatarOf},
     player::{self, Player, PlayerCamera},
     sound::{PlaySound, Sfx},
-    terrain::{SHARDS_Y, Terrain},
+    survival::Vitals,
+    terrain::Terrain,
 };
 
 const GRAVITY: f32 = 16.0;
@@ -201,14 +202,18 @@ fn fall(
             continue;
         }
         let at = transform.translation;
+        // Lava burns whatever falls in.
+        if terrain.is_lava(at) {
+            commands.entity(entity).despawn();
+            continue;
+        }
         if drop.resting {
             if terrain.raycast(at, Vec3::NEG_Y, SIZE * 0.6).is_some() {
                 continue;
             }
             drop.resting = false;
         }
-        let gravity = if at.y > SHARDS_Y - 500.0 { GRAVITY * 0.45 } else { GRAVITY };
-        drop.velocity.y = (drop.velocity.y - gravity * dt).max(-30.0);
+        drop.velocity.y = (drop.velocity.y - GRAVITY * dt).max(-30.0);
         let step = drop.velocity * dt;
         let Ok(dir) = Dir3::new(step) else { continue };
         match terrain.raycast(at, *dir, step.length() + SIZE * 0.5) {
@@ -236,14 +241,21 @@ fn pick_up(
     mut inventory: ResMut<Inventory>,
     mut drops: Query<(Entity, &mut Dropped, &mut Transform), (Without<Player>, Without<AvatarOf>)>,
     player: Query<&Transform, (With<Player>, With<Body>)>,
-    guests: Query<(&Transform, &AvatarOf), Without<Player>>,
+    vitals: Option<Res<Vitals>>,
+    guests: Query<(&Transform, &AvatarOf, &Avatar), Without<Player>>,
     mut sounds: MessageWriter<PlaySound>,
     mut gifts: MessageWriter<ToClients<Give>>,
 ) {
     let chest = |t: &Transform| t.translation + Vec3::Y * player::HEIGHT * 0.4;
-    let host = player.single().ok().map(|t| (chest(t), None));
-    let everyone: Vec<(Vec3, Option<ClientId>)> =
-        guests.iter().map(|(t, a)| (chest(t), Some(a.0))).chain(host).collect();
+    // The dead pick nothing up: what they dropped stays where they fell.
+    let alive = vitals.is_none_or(|v| v.health > 0.0);
+    let host = player.single().ok().filter(|_| alive).map(|t| (chest(t), None));
+    let everyone: Vec<(Vec3, Option<ClientId>)> = guests
+        .iter()
+        .filter(|(_, _, avatar)| !avatar.look.dead)
+        .map(|(t, a, _)| (chest(t), Some(a.0)))
+        .chain(host)
+        .collect();
     for (entity, mut drop, mut transform) in &mut drops {
         if drop.delay > 0.0 {
             continue;

@@ -12,7 +12,7 @@ use crate::{
     player::Player,
     save::LoadWorld,
     survival::{MAX_HEALTH, MAX_HUNGER, Vitals},
-    terrain::Terrain,
+    terrain::{Terrain, is_nether},
 };
 
 const TOAST_SECS: f32 = 2.5;
@@ -381,11 +381,11 @@ fn update_debug(
     let p = player.translation;
     let (meshed, pending, triangles) = terrain.chunk_counts();
     text.0 = format!(
-        "{fps:.0} FPS\nXYZ {:.1} {:.1} {:.1}\n{:?}\nchunks {meshed}, building {pending}, {}k triangles",
+        "{fps:.0} FPS\nXYZ {:.1} {:.1} {:.1}\n{}\nchunks {meshed}, building {pending}, {}k triangles",
         p.x,
         p.y,
         p.z,
-        terrain.biome(p.x, p.z),
+        if is_nether(p) { "Nether".to_string() } else { format!("{:?}", terrain.biome(p.x, p.z)) },
         triangles / 1000
     );
 }

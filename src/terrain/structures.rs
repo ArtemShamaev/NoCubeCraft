@@ -46,6 +46,9 @@ impl Generator {
         }
         let jitter = |bits: u32| REACH + (bits % 1000) as f32 / 1000.0 * (REGION - 2.0 * REACH);
         let center = region.as_vec2() * REGION + Vec2::new(jitter(h >> 10), jitter(h >> 20));
+        if self.in_village(center) {
+            return None;
+        }
         let ground = self.height(center.x, center.y);
         let kind = match self.biome(center.x, center.y, ground) {
             Biome::Desert => Kind::Pyramid,

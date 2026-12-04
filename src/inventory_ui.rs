@@ -7,9 +7,11 @@ use crate::{
     Creative, Mode,
     containers::{CHEST_SLOTS, CraftGrid, Fill, OpenContainer, SlotRef, Slots, SlotsMut},
     crafting::{self, Recipe},
+    drops::Drop,
     hud::{SLOT_SIZE, SlotView, Toast, spawn_slot},
     icons::ItemIcons,
     items::{HOTBAR, Inventory, Item, SLOTS, Stack},
+    player::Player,
     props::Peek,
     sound::{PlaySound, Sfx},
 };
@@ -92,14 +94,21 @@ fn close_screen(
     mut inventory: ResMut<Inventory>,
     mut grid: ResMut<CraftGrid>,
     mut container: ResMut<OpenContainer>,
-    mut toast: ResMut<Toast>,
     mut peeks: MessageWriter<Peek>,
+    player: Query<&Transform, With<Player>>,
+    mut drops: MessageWriter<Drop>,
 ) {
     let leftovers: Vec<Stack> =
         held.0.take().into_iter().chain(grid.slots.iter_mut().filter_map(Option::take)).collect();
-    let lost: u32 = leftovers.into_iter().map(|stack| inventory.add_stack(stack)).sum();
-    if lost > 0 {
-        toast.show("Инвентарь полон: часть предметов потеряна".into());
+    // What doesn't fit falls at the player's feet, as in Minecraft.
+    for stack in leftovers {
+        let left = inventory.add_stack(stack);
+        if left > 0
+            && let Ok(at) = player.single()
+        {
+            let stack = Stack { count: left, ..stack };
+            drops.write(Drop { stack, at: at.translation + Vec3::Y, velocity: Vec3::Y, delay: 1.5 });
+        }
     }
     if let OpenContainer::Chest(chest) = *container {
         peeks.write(Peek { chest, open: false });

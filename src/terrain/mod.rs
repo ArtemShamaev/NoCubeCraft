@@ -2,10 +2,11 @@ mod blocks;
 mod generator;
 mod material;
 mod mesher;
-mod shards;
+mod nether;
 mod store;
 mod structures;
 mod textures;
+mod village;
 mod water;
 
 use std::collections::{HashMap, HashSet};
@@ -22,12 +23,13 @@ use bevy::{
 
 pub use blocks::{Block, CELL, Material, Shape};
 use generator::TREE_HEIGHT;
-pub use generator::{Biome, TREE_REACH};
+pub use generator::{BEDROCK_Y, Biome, TREE_REACH};
 pub use material::TerrainMaterial;
 pub use material::albedo;
-pub use shards::{ALTAR, SHARDS_ABOVE, SHARDS_BELOW, SHARDS_Y};
+pub use nether::{LAVA_Y, NETHER_BOTTOM, is_nether, linked};
 pub use store::EditsSnapshot;
 use store::{ChunkBlocks, ChunkKey, MeshJob, VoxelStore, block_in, chunk_of};
+pub use village::{Building, Kind as BuildingKind, Village};
 pub use water::SEA_LEVEL;
 
 use crate::AppState;
@@ -38,8 +40,10 @@ const ROOT_LEVEL: u8 = 4;
 /// (full-detail blocks with collision) only reaches a couple of dozen metres.
 const SPLIT_DISTANCE: f32 = 1.1;
 const SPLIT_TO_FINEST: f32 = 0.75;
-/// Root chunk rows: the world spans -256 m to 256 m, and the Shards float in row 8.
-const ROOT_ROWS: [i32; 3] = [-1, 0, 8];
+/// Root chunk rows: the world spans -256 m to 256 m, and the Nether lies in row 9.
+const ROOT_ROWS: [i32; 3] = [-1, 0, 9];
+/// The Nether's haze hides anything further than this.
+pub const NETHER_VIEW: f32 = 112.0;
 /// Chunks sealed under the surface only matter to someone in a cave nearby.
 const BURIED_VIEW: f32 = 20.0;
 /// From inside a cave, until its fog is all but opaque.
@@ -59,9 +63,11 @@ impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "terrain.wesl");
         embedded_asset!(app, "water.wesl");
+        embedded_asset!(app, "lava.wesl");
         app.add_plugins((
             MaterialPlugin::<TerrainMaterial>::default(),
             MaterialPlugin::<water::WaterMaterial>::default(),
+            MaterialPlugin::<water::LavaMaterial>::default(),
         ))
         .init_resource::<ViewDistance>()
         .add_systems(Startup, setup_assets)
@@ -96,17 +102,20 @@ pub struct TerrainAnchor;
 pub struct TerrainAssets {
     pub material: Handle<TerrainMaterial>,
     water: Handle<water::WaterMaterial>,
+    lava: Handle<water::LavaMaterial>,
 }
 
 fn setup_assets(
     mut commands: Commands,
     mut terrain_materials: ResMut<Assets<TerrainMaterial>>,
     mut materials: ResMut<Assets<water::WaterMaterial>>,
+    mut lava: ResMut<Assets<water::LavaMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     commands.insert_resource(TerrainAssets {
         material: terrain_materials.add(material::new_material(textures::load(&mut images))),
         water: materials.add(water::new_material()),
+        lava: lava.add(water::new_lava()),
     });
 }
 
@@ -122,7 +131,8 @@ pub struct Terrain {
     /// Blocks of finest chunks near the player, for quick lookups.
     loaded: HashMap<IVec3, ChunkBlocks>,
     bounds: HashMap<(u8, IVec2), (f32, f32)>,
-    water: HashMap<IVec2, Option<Entity>>,
+    /// Water tiles, or lava ones in the Nether.
+    water: HashMap<(IVec2, bool), Option<Entity>>,
     /// Local edits not yet passed on to other players.
     journal: Vec<(IVec3, Block)>,
 }
@@ -188,14 +198,19 @@ impl Terrain {
         p.y < SEA_LEVEL && p.y > self.surface_height(p.x, p.z) - 1.0
     }
 
-    /// Where a rift sets someone down in the Shards.
-    pub fn shards_arrival(&self) -> Vec3 {
-        shards::arrival(&self.store.generator().shards)
+    /// Every open space in the Nether below the lava's surface is lava.
+    pub fn is_lava(&self, p: Vec3) -> bool {
+        p.y < LAVA_Y && p.y > NETHER_BOTTOM && self.block((p / CELL).floor().as_ivec3()).is_air()
     }
 
-    /// Where trees were generated within `radius` of `center` (some may be felled since).
-    pub fn trees_near(&self, center: Vec3, radius: f32) -> Vec<Vec3> {
-        self.store.generator().trees_near(center, radius)
+    /// Somewhere to stand in the Nether near a point, if there is one.
+    pub fn nether_landing(&self, near: Vec2) -> Option<Vec3> {
+        self.store.generator().nether.landing(near)
+    }
+
+    /// Villages that may reach into the area between `lo` and `hi`.
+    pub fn villages_near(&self, lo: Vec2, hi: Vec2) -> Vec<std::sync::Arc<Village>> {
+        self.store.generator().villages_near(lo, hi)
     }
 
     /// The closest ruin to a point: what it is and the middle of its floor.
@@ -415,8 +430,9 @@ impl Terrain {
             return;
         }
         let (ground_lo, ground_hi) = self.bounds(key);
-        let above = origin.y > ground_hi + TREE_HEIGHT && !shards::contains(origin.y, origin.y + size);
-        let buried = origin.y + size < ground_lo - 2.0;
+        let in_nether = nether::contains(origin.y, origin.y + size);
+        let above = origin.y > ground_hi + TREE_HEIGHT && !in_nether;
+        let buried = origin.y + size < ground_lo - 2.0 && !in_nether;
         if (above || (buried && distance > view.1)) && !self.has_edits_inside(key) {
             return;
         }
@@ -550,6 +566,11 @@ fn tint_foliage(data: &mut mesher::ChunkMesh, job: &MeshJob) {
     }
 }
 
+/// How far terrain is drawn from `eye`: the Nether's haze cuts it short.
+pub fn view_from(eye: Vec3, view: f32) -> f32 {
+    if is_nether(eye) { view.min(NETHER_VIEW) } else { view }
+}
+
 fn select_chunks(
     mut terrain: ResMut<Terrain>,
     view: Res<ViewDistance>,
@@ -559,7 +580,7 @@ fn select_chunks(
     if terrain.selected_at.is_some_and(|at| at.distance(eye) < RESELECT_DISTANCE) && !view.is_changed() {
         return;
     }
-    terrain.select(eye, view.0);
+    terrain.select(eye, view_from(eye, view.0));
 }
 
 fn start_builds(mut terrain: ResMut<Terrain>, anchor: Single<&Transform, With<TerrainAnchor>>) {
@@ -664,10 +685,11 @@ fn stream_water(
 ) {
     let terrain = &mut *terrain;
     let center = anchor.translation.xz();
-    let radius = view.0;
+    let lava = is_nether(anchor.translation);
+    let radius = view_from(anchor.translation, view.0);
     let tile_center = |tile: IVec2| tile.as_vec2() * water::TILE + water::TILE / 2.0;
-    terrain.water.retain(|tile, entity| {
-        let keep = tile_center(*tile).distance(center) < radius + water::TILE;
+    terrain.water.retain(|(tile, hot), entity| {
+        let keep = *hot == lava && tile_center(*tile).distance(center) < radius + water::TILE;
         if !keep && let Some(e) = entity {
             commands.entity(*e).despawn();
         }
@@ -680,22 +702,25 @@ fn stream_water(
     for z in lo.y..=hi.y {
         for x in lo.x..=hi.x {
             let tile = IVec2::new(x, z);
-            if built >= 4 || terrain.water.contains_key(&tile) || tile_center(tile).distance(center) > radius {
+            if built >= 4 || terrain.water.contains_key(&(tile, lava)) || tile_center(tile).distance(center) > radius {
                 continue;
             }
             built += 1;
-            let entity = water::mesh(terrain.store.generator(), tile).map(|mesh| {
-                commands
-                    .spawn((
-                        DespawnOnExit(state.get().clone()),
-                        Mesh3d(meshes.add(mesh)),
-                        MeshMaterial3d(assets.water.clone()),
-                        Transform::from_translation(Vec3::new(tile.x as f32, 0.0, tile.y as f32) * water::TILE),
-                        NotShadowCaster,
-                    ))
-                    .id()
+            let entity = water::mesh(terrain.store.generator(), tile, lava).map(|mesh| {
+                let mut e = commands.spawn((
+                    DespawnOnExit(state.get().clone()),
+                    Mesh3d(meshes.add(mesh)),
+                    Transform::from_translation(Vec3::new(tile.x as f32, 0.0, tile.y as f32) * water::TILE),
+                    NotShadowCaster,
+                ));
+                if lava {
+                    e.insert(MeshMaterial3d(assets.lava.clone()));
+                } else {
+                    e.insert(MeshMaterial3d(assets.water.clone()));
+                }
+                e.id()
             });
-            terrain.water.insert(tile, entity);
+            terrain.water.insert((tile, lava), entity);
         }
     }
 }

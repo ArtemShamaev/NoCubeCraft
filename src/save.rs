@@ -3,7 +3,6 @@
 use std::{fs, path::Path};
 
 use bevy::{ecs::system::SystemParam, prelude::*, tasks::IoTaskPool};
-use bevy_replicon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -16,12 +15,13 @@ use crate::{
     mobs::{Mob, SavedDog, SavedDogs},
     net::{Guests, Joining, Welcome},
     player::{Player, PlayerStart, Spawning},
+    portals::{self, Portal},
     props::{self, Crop, Prop},
     sky::{START_TIME, TimeOfDay},
     survival::Vitals,
-    terrain::{EditsSnapshot, Terrain},
-    villagers::{self, SavedVillager, Villager},
-    villages::{Founded, Village},
+    terrain::{EditsSnapshot, NETHER_BOTTOM, Terrain},
+    villagers::{self, SavedVillager, Trader, Villager},
+    villages::Founded,
     worlds::CurrentWorld,
 };
 
@@ -62,12 +62,18 @@ struct State {
     drops: Vec<SavedDrop>,
     #[serde(default)]
     guests: Guests,
+    // Villages were rebuilt in 0.5: what older saves kept of them is left unread.
     #[serde(default)]
-    villages: Vec<Village>,
+    townsfolk: Vec<SavedVillager>,
     #[serde(default)]
-    villagers: Vec<SavedVillager>,
+    founded_villages: Founded,
     #[serde(default)]
-    founded: Founded,
+    portals: Vec<Portal>,
+}
+
+/// The Shards are gone; anyone left where they used to float comes back to the ground.
+fn out_of_the_shards(p: Vec3, fallback: Vec3) -> Vec3 {
+    if p.y > 300.0 && p.y < NETHER_BOTTOM { fallback } else { p }
 }
 
 /// A player who visits this world over the network: where they are and what they carry.
@@ -107,7 +113,9 @@ fn enter_as_guest(commands: &mut Commands, welcome: &Welcome) -> Terrain {
     commands.insert_resource(TimeOfDay(welcome.time));
     match welcome.player.clone() {
         Some(p) => {
-            commands.insert_resource(PlayerStart { position: p.position, yaw: p.yaw, pitch: p.pitch, spawn: p.spawn });
+            let spawn = out_of_the_shards(p.spawn, welcome.spawn);
+            let position = out_of_the_shards(p.position, spawn);
+            commands.insert_resource(PlayerStart { position, yaw: p.yaw, pitch: p.pitch, spawn });
             commands.insert_resource(p.inventory);
             commands.insert_resource(if p.vitals.health > 0.0 { p.vitals } else { Vitals::default() });
             commands.insert_resource(p.goals);
@@ -159,6 +167,9 @@ fn load(
                 state.vitals = Vitals::default();
                 state.position = state.spawn;
             }
+            let start = terrain.find_spawn();
+            state.spawn = out_of_the_shards(state.spawn, start);
+            state.position = out_of_the_shards(state.position, state.spawn);
             for p in &state.props {
                 let transform = Transform::from_translation(p.position).with_rotation(Quat::from_rotation_y(p.yaw));
                 let entity = props::spawn(&mut commands, p.kind, transform, p.age);
@@ -182,12 +193,12 @@ fn load(
             commands.insert_resource(state.goals);
             drops::restore(&state.drops, &mut drop_writer);
             commands.insert_resource(state.guests);
-            commands.insert_resource(state.founded);
-            for village in state.villages {
-                commands.spawn((DespawnOnExit(AppState::Game), Replicated, village));
-            }
-            for villager in &state.villagers {
+            commands.insert_resource(state.founded_villages);
+            for villager in &state.townsfolk {
                 villagers::restore(&mut commands, villager);
+            }
+            for portal in state.portals {
+                portals::spawn(&mut commands, portal);
             }
         }
         result => {
@@ -268,8 +279,8 @@ pub struct SaveParams<'w, 's> {
     goals: Option<Res<'w, Goals>>,
     mobs: Query<'w, 's, (&'static Mob, &'static Transform)>,
     drops: Query<'w, 's, (&'static Dropped, &'static Transform)>,
-    villages: Query<'w, 's, &'static Village>,
-    villagers: Query<'w, 's, (&'static Villager, &'static Transform)>,
+    villagers: Query<'w, 's, (&'static Villager, &'static Trader, &'static Transform)>,
+    portals: Query<'w, 's, &'static Portal>,
     founded: Option<Res<'w, Founded>>,
     props: Query<
         'w,
@@ -314,13 +325,13 @@ impl SaveParams<'_, '_> {
             goals: *self.goals.as_deref()?,
             drops: self.drops.iter().map(|(d, t)| d.saved(t)).collect(),
             guests: (**self.guests.as_ref()?).clone(),
-            villages: self.villages.iter().cloned().collect(),
-            villagers: self
+            townsfolk: self
                 .villagers
                 .iter()
-                .map(|(v, t)| SavedVillager { villager: v.clone(), at: t.translation })
+                .map(|(v, trader, t)| SavedVillager { villager: v.clone(), trader: *trader, at: t.translation })
                 .collect(),
-            founded: (**self.founded.as_ref()?).clone(),
+            founded_villages: (**self.founded.as_ref()?).clone(),
+            portals: self.portals.iter().copied().collect(),
         };
         Some(Snapshot { state, edits: self.terrain.as_ref()?.edits_snapshot() })
     }
@@ -398,9 +409,9 @@ mod tests {
             goals: Goals { stage: 4 },
             drops: Vec::new(),
             guests: Guests::default(),
-            villages: Vec::new(),
-            villagers: Vec::new(),
-            founded: Founded::default(),
+            townsfolk: Vec::new(),
+            founded_villages: Founded::default(),
+            portals: Vec::new(),
         };
         let text = ron::to_string(&state).unwrap();
         let back: State = ron::from_str(&text).unwrap();
@@ -410,5 +421,21 @@ mod tests {
         assert_eq!(back.position, state.position);
         assert!(back.dogs[0].sitting);
         assert_eq!(back.goals.stage, 4);
+    }
+
+    #[test]
+    fn a_save_from_0_4_still_loads() {
+        // Villages, coins and Shards items of the old kind.
+        let old = r#"(position: (1.0, 2100.0, 3.0), yaw: 0.0, pitch: 0.0, spawn: (0.0, 30.0, 0.0),
+            inventory: (slots: [Some((item: Coin, count: 5, wear: 0)), Some((item: Rift, count: 1, wear: 0)), None],
+                selected: 0),
+            vitals: (health: 20.0, hunger: 20.0), time_of_day: 0.3, props: [],
+            villages: [(id: 1, name: "Тихое", center: (0.0, 0.0, 0.0), stock: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                coins: 60.0, built: 2, placed: 0, dug: 0)],
+            villagers: [], founded: ([1]))"#;
+        let state: State = ron::from_str(old).expect("old save");
+        assert_eq!(state.inventory.count(Item::Emerald), 5);
+        assert_eq!(state.inventory.count(Item::Obsidian), 1);
+        assert_eq!(out_of_the_shards(state.position, state.spawn), state.spawn);
     }
 }

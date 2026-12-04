@@ -13,7 +13,7 @@ use bevy::{
 use crate::{
     AppState,
     settings::Settings,
-    terrain::{SHARDS_Y, Terrain, ViewDistance},
+    terrain::{NETHER_VIEW, Terrain, ViewDistance, is_nether},
 };
 
 const DAY_LENGTH_SECS: f32 = 600.0;
@@ -40,9 +40,13 @@ const WATER_FOG: Srgba = Srgba::rgb(0.05, 0.2, 0.26);
 const WATER_FOG_END: f32 = 24.0;
 const CAVE_FOG: Srgba = Srgba::rgb(0.02, 0.02, 0.025);
 const CAVE_FOG_END: f32 = 45.0;
-/// The Shards' sky: violet haze over the void.
-const VOID_SKY: Srgba = Srgba::rgb(0.36, 0.22, 0.5);
-const VOID_ZENITH: Srgba = Srgba::rgb(0.08, 0.04, 0.17);
+/// The Nether: no sky at all, only red haze and a warm glow from the lava.
+const NETHER_FOG: Srgba = Srgba::rgb(0.34, 0.09, 0.05);
+const NETHER_AMBIENT: Srgba = Srgba::rgb(1.0, 0.66, 0.52);
+const NETHER_BRIGHTNESS: f32 = 1100.0;
+/// The lava sea lights the caverns from below.
+const LAVA_GLOW: Srgba = Srgba::rgb(1.0, 0.45, 0.15);
+const LAVA_LUX: f32 = 2500.0;
 
 pub struct SkyPlugin;
 
@@ -159,7 +163,7 @@ fn advance(
     terrain: Res<Terrain>,
     view: Res<ViewDistance>,
     mut fog: Query<(&mut DistanceFog, &GlobalTransform), With<Camera3d>>,
-    dome: Single<&Dome>,
+    dome: Single<(&Dome, &mut Visibility)>,
     mut sky_materials: ResMut<Assets<SkyMaterial>>,
     real: Res<Time<Real>>,
 ) {
@@ -174,11 +178,29 @@ fn advance(
     let dusk = (1.0 - (elevation / 0.3).abs()).clamp(0.0, 1.0) * smoothstep(-0.2, 0.0, elevation);
 
     let eye = fog.iter().next().map(|(_, g)| g.translation());
-    let void = eye.map_or(0.0, |e| smoothstep(SHARDS_Y - 600.0, SHARDS_Y - 200.0, e.y));
-    let sky = NIGHT_SKY.mix(&DAY_SKY, day).mix(&DUSK_SKY, dusk * 0.6).mix(&VOID_SKY, void);
+    let sky = NIGHT_SKY.mix(&DAY_SKY, day).mix(&DUSK_SKY, dusk * 0.6);
     let sunlight = Srgba::WHITE.mix(&Srgba::rgb(1.0, 0.62, 0.38), dusk);
 
     let (mut light, mut transform) = sun.into_inner();
+    let (dome, mut dome_visibility) = dome.into_inner();
+    if eye.is_some_and(is_nether) {
+        dome_visibility.set_if_neq(Visibility::Hidden);
+        *transform = Transform::default().looking_to(Vec3::new(0.3, 1.0, 0.2), Vec3::X);
+        light.illuminance = LAVA_LUX;
+        light.color = LAVA_GLOW.into();
+        clear.0 = NETHER_FOG.into();
+        ambient.color = NETHER_AMBIENT.into();
+        ambient.brightness = NETHER_BRIGHTNESS;
+        for (mut fog, camera) in &mut fog {
+            let lava = terrain.is_lava(camera.translation());
+            fog.color = if lava { Srgba::rgb(0.9, 0.3, 0.02) } else { NETHER_FOG }.into();
+            fog.directional_light_color = Color::NONE;
+            let end = if lava { 2.0 } else { view.0.min(NETHER_VIEW) * 0.9 };
+            fog.falloff = FogFalloff::Linear { start: end * 0.3, end };
+        }
+        return;
+    }
+    dome_visibility.set_if_neq(Visibility::Inherited);
     let (light_dir, lux, color) = if elevation > -0.05 {
         (sun_dir, SUN_LUX * smoothstep(-0.05, 0.15, elevation), sunlight)
     } else {
@@ -192,7 +214,7 @@ fn advance(
 
     clear.0 = sky.into();
     if let Some(mut material) = sky_materials.get_mut(&dome.0) {
-        let zenith = NIGHT_ZENITH.mix(&DAY_ZENITH, day).mix(&VOID_ZENITH, void);
+        let zenith = NIGHT_ZENITH.mix(&DAY_ZENITH, day);
         let linear = |c: Srgba| LinearRgba::from(c).to_vec4();
         material.params = SkyParams {
             zenith: linear(zenith),

@@ -1,4 +1,4 @@
-//! Health, hunger, falling and dying.
+//! Health, hunger, falling, lava and dying.
 
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
@@ -21,17 +21,24 @@ const REGEN_SECS: f32 = 4.0;
 const WELL_FED: f32 = 16.0;
 /// Falls shorter than this are free.
 const SAFE_FALL: f32 = 3.5;
-const GRAVITY: f32 = 24.0;
+/// Health per second lost in lava.
+const LAVA_BURN: f32 = 6.0;
+/// Sprinting and jumping make hungry this much faster.
+const EXERTION: f32 = 2.5;
+/// Too hungry to sprint at or below this.
+pub const SPRINT_HUNGER: f32 = 6.0;
 
 pub struct SurvivalPlugin;
 
 impl Plugin for SurvivalPlugin {
     fn build(&self, app: &mut App) {
+        // Hurt and hungry in every mode but death: in bed, at the market, or in the pause menu
+        // while others keep playing.
         app.add_server_message::<Hurt>(Channel::Ordered).add_systems(Update, take_hurt).add_systems(
             Update,
-            (fall_damage.after(MoveBodies), metabolism, die).chain().run_if(|mode: Option<Res<State<Mode>>>| {
-                mode.is_some_and(|m| matches!(**m, Mode::Playing | Mode::Inventory | Mode::Console))
-            }),
+            (fall_damage.after(MoveBodies), burn, metabolism, die)
+                .chain()
+                .run_if(|mode: Option<Res<State<Mode>>>| mode.is_some_and(|m| **m != Mode::Dead)),
         );
     }
 }
@@ -87,37 +94,45 @@ impl Vitals {
         self.hurt = 0.4;
     }
 
-    /// Returns false if the player isn't hungry or hurt, so food isn't wasted.
-    pub fn eat(&mut self, hunger: f32, health: f32) -> bool {
-        if self.hunger >= MAX_HUNGER && self.health >= MAX_HEALTH {
-            return false;
-        }
+    /// Food isn't wasted on someone neither hungry nor hurt.
+    pub fn can_eat(&self) -> bool {
+        self.hunger < MAX_HUNGER || self.health < MAX_HEALTH
+    }
+
+    pub fn eat(&mut self, hunger: f32, health: f32) {
         self.hunger = (self.hunger + hunger).min(MAX_HUNGER);
         self.health = (self.health + health).min(MAX_HEALTH);
-        true
     }
 }
 
 /// `_alive` keeps hunger from ticking while the player waits to (re)spawn.
-fn metabolism(
-    time: Res<Time>,
-    creative: Res<Creative>,
-    mut vitals: ResMut<Vitals>,
-    _alive: Single<(), (With<Player>, With<Body>)>,
-) {
+fn metabolism(time: Res<Time>, creative: Res<Creative>, mut vitals: ResMut<Vitals>, body: Single<&Body, With<Player>>) {
     let dt = time.delta_secs();
     vitals.hurt = (vitals.hurt - dt).max(0.0);
     if vitals.health <= 0.0 || creative.0 {
         return;
     }
-    vitals.hunger = (vitals.hunger - dt / HUNGER_SECS).max(0.0);
-    vitals.clock += dt;
-    if vitals.hunger <= 0.0 && vitals.clock >= STARVE_SECS {
+    let exertion = if body.sprint || body.ground_normal.is_none() { EXERTION } else { 1.0 };
+    vitals.hunger = (vitals.hunger - dt * exertion / HUNGER_SECS).max(0.0);
+    let starving = vitals.hunger <= 0.0;
+    let healing = vitals.hunger >= WELL_FED && vitals.health < MAX_HEALTH;
+    // The clock only runs towards the next point while there is one to come.
+    vitals.clock = if starving || healing { vitals.clock + dt } else { 0.0 };
+    if starving && vitals.clock >= STARVE_SECS {
         vitals.clock = 0.0;
         vitals.damage(1.0);
-    } else if vitals.hunger >= WELL_FED && vitals.health < MAX_HEALTH && vitals.clock >= REGEN_SECS {
+    } else if healing && vitals.clock >= REGEN_SECS {
         vitals.clock = 0.0;
         vitals.health = (vitals.health + 1.0).min(MAX_HEALTH);
+    }
+}
+
+fn burn(time: Res<Time>, creative: Res<Creative>, mut vitals: ResMut<Vitals>, body: Single<&Body, With<Player>>) {
+    if body.in_lava && !creative.0 {
+        let hurt = vitals.hurt;
+        vitals.damage(LAVA_BURN * time.delta_secs());
+        // A steady burn, not a flash every frame.
+        vitals.hurt = hurt.max(0.15);
     }
 }
 
@@ -125,7 +140,7 @@ fn fall_damage(creative: Res<Creative>, mut vitals: ResMut<Vitals>, player: Sing
     if creative.0 {
         return;
     }
-    let height = player.impact * player.impact / (2.0 * GRAVITY);
+    let height = player.impact * player.impact / (2.0 * crate::body::GRAVITY);
     if height > SAFE_FALL {
         vitals.damage((height - SAFE_FALL).ceil());
     }

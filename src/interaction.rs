@@ -160,17 +160,32 @@ fn dig_seconds(material: Material) -> f32 {
         | Material::Gravel
         | Material::Clay
         | Material::SoulSand => 0.012,
-        Material::Glowstone => 0.01,
-        Material::Netherrack => 0.025,
+        Material::Glowstone | Material::Shroomlight => 0.01,
+        Material::Sculk | Material::WartBlock | Material::WarpedWartBlock => 0.012,
+        Material::SculkSensor | Material::SculkShrieker => 0.02,
+        Material::Netherrack | Material::CrimsonNylium | Material::WarpedNylium => 0.025,
+        Material::QuartzOre => 0.08,
+        Material::Magma => 0.06,
+        Material::NetherBrick | Material::EndStone => 0.12,
+        Material::Basalt | Material::Blackstone | Material::Purpur | Material::EndStoneBricks => 0.15,
+        Material::Deepslate => 0.18,
+        Material::DeepslateBricks | Material::DeepslateTiles => 0.2,
         Material::Cactus => 0.02,
         Material::Ice | Material::Sandstone => 0.06,
-        Material::Wood | Material::Planks | Material::Brace | Material::Cache => 0.04,
+        Material::Wood
+        | Material::Planks
+        | Material::Brace
+        | Material::Cache
+        | Material::CrimsonStem
+        | Material::WarpedStem => 0.04,
         Material::Activator => 0.08,
         Material::Stone | Material::Cobblestone | Material::Bricks | Material::CoalOre | Material::IronOre => 0.12,
         Material::DiamondOre | Material::EmeraldOre => 0.2,
         Material::Obsidian => 1.1,
         // Never dug: see `primary`.
-        Material::Bedrock => 1.0,
+        Material::Bedrock | Material::EndPortalFrame | Material::EndPortalFrameEye | Material::ReinforcedDeepslate => {
+            1.0
+        }
     }
 }
 
@@ -189,10 +204,34 @@ fn tool_for(material: Material) -> ToolKind {
         | Material::Obsidian
         | Material::Bedrock
         | Material::Cobblestone
-        | Material::EmeraldOre => ToolKind::Pickaxe,
-        Material::Wood | Material::Planks | Material::Leaves | Material::Cactus | Material::Brace | Material::Cache => {
-            ToolKind::Axe
-        }
+        | Material::EmeraldOre
+        | Material::NetherBrick
+        | Material::QuartzOre
+        | Material::Basalt
+        | Material::Blackstone
+        | Material::CrimsonNylium
+        | Material::WarpedNylium
+        | Material::Magma
+        | Material::EndStone
+        | Material::Purpur
+        | Material::EndStoneBricks
+        | Material::EndPortalFrame
+        | Material::EndPortalFrameEye
+        | Material::Deepslate
+        | Material::DeepslateBricks
+        | Material::DeepslateTiles
+        | Material::ReinforcedDeepslate => ToolKind::Pickaxe,
+        Material::Wood
+        | Material::Planks
+        | Material::Leaves
+        | Material::Cactus
+        | Material::Brace
+        | Material::Cache
+        | Material::CrimsonStem
+        | Material::WarpedStem
+        | Material::WartBlock
+        | Material::WarpedWartBlock
+        | Material::Shroomlight => ToolKind::Axe,
         _ => ToolKind::Shovel,
     }
 }
@@ -341,7 +380,7 @@ fn primary(
             let size = tool_settings.size;
             let mut region = dig_region(&terrain, cell, size);
             // The bottom of the world stays, whatever is done to it.
-            region.retain(|(_, b)| b.material != Material::Bedrock);
+            region.retain(|(_, b)| !b.material.unbreakable());
             if region.is_empty() {
                 return;
             }
@@ -649,6 +688,10 @@ fn secondary(
             let ground = terrain.block(cell).material;
             if kind == PropKind::Wheat && !matches!(ground, Material::Grass | Material::Dirt) {
                 toast.show("Семена сажают в землю или траву".into());
+                return;
+            }
+            if kind == PropKind::NetherWart && ground != Material::SoulSand {
+                toast.show("Незер-нарост сажают на песок душ".into());
                 return;
             }
             let solid = matches!(kind, PropKind::Furnace | PropKind::Bed | PropKind::Tnt);

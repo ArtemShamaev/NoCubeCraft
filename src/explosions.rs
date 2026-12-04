@@ -54,7 +54,7 @@ struct Boom {
 
 /// Whether a block withstands explosions.
 fn sturdy(material: Material) -> bool {
-    matches!(material, Material::Bedrock | Material::Obsidian)
+    material.unbreakable() || material == Material::Obsidian
 }
 
 /// The cells an explosion clears: a ball with a ragged edge.

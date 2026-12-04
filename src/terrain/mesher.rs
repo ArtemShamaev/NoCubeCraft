@@ -33,6 +33,30 @@ fn base_tint(material: Material, glued: bool) -> [f32; 3] {
         Material::Bedrock => [0.42, 0.42, 0.45],
         Material::Cobblestone => [0.5, 0.56, 0.85],
         Material::Cache => [2.0, 1.5, 0.6],
+        Material::NetherBrick => [0.7, 0.25, 0.3],
+        Material::QuartzOre => [2.6, 0.85, 0.8],
+        Material::Basalt => [0.45, 0.45, 0.5],
+        Material::Blackstone => [0.25, 0.23, 0.27],
+        Material::CrimsonNylium => [2.6, 0.45, 0.6],
+        Material::WarpedNylium => [0.4, 1.8, 1.5],
+        Material::CrimsonStem => [1.6, 0.5, 0.7],
+        Material::WarpedStem => [0.4, 1.2, 1.1],
+        Material::WartBlock => [2.2, 0.35, 0.35],
+        Material::WarpedWartBlock => [0.3, 1.6, 1.3],
+        Material::Shroomlight => [1.5, 1.0, 0.5],
+        Material::Magma => [2.4, 0.9, 0.5],
+        Material::EndStone => [1.0, 1.0, 0.65],
+        Material::Purpur => [1.2, 0.7, 1.5],
+        Material::EndStoneBricks => [1.3, 1.4, 0.8],
+        Material::EndPortalFrame => [0.4, 0.55, 0.4],
+        Material::EndPortalFrameEye => [0.4, 0.55, 0.4],
+        Material::Deepslate => [0.45, 0.45, 0.55],
+        Material::DeepslateBricks => [0.4, 0.45, 0.65],
+        Material::DeepslateTiles => [0.35, 0.4, 0.6],
+        Material::Sculk => [0.15, 0.5, 0.55],
+        Material::SculkSensor => [0.2, 0.7, 0.75],
+        Material::SculkShrieker => [0.3, 0.65, 0.6],
+        Material::ReinforcedDeepslate => [0.3, 0.35, 0.45],
         _ => [1.0; 3],
     };
     if glued { [r * 0.8, g * 1.25, b * 0.7] } else { [r, g, b] }
@@ -48,7 +72,7 @@ pub struct ChunkMesh {
     /// the shader lights with this, so terraces of small blocks read as gentle slopes.
     pub smooth: Vec<[f32; 3]>,
     /// Texture layer, and a surface code: 0 plain, 1 coal, 2 iron, 3 diamond, 4 glowstone,
-    /// 5 emerald, -1 skirt.
+    /// 5 emerald, 6 magma (dim glow), 7 quartz, -1 skirt.
     pub ore: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
@@ -273,8 +297,10 @@ fn ore_weights(material: Material) -> [f32; 2] {
         Material::CoalOre => 1.0,
         Material::IronOre => 2.0,
         Material::DiamondOre => 3.0,
-        Material::Glowstone => 4.0,
+        Material::Glowstone | Material::Shroomlight | Material::EndPortalFrameEye => 4.0,
         Material::EmeraldOre => 5.0,
+        Material::Magma => 6.0,
+        Material::QuartzOre => 7.0,
         _ => 0.0,
     };
     [layer(material) as f32, code]

@@ -64,13 +64,34 @@ pub fn layer(material: Material) -> u32 {
         | Material::EmeraldOre
         | Material::Netherrack
         | Material::Obsidian
-        | Material::Bedrock => 2,
-        Material::Sand | Material::SoulSand | Material::Glowstone => 3,
+        | Material::Bedrock
+        | Material::QuartzOre
+        | Material::Basalt
+        | Material::Blackstone
+        | Material::CrimsonNylium
+        | Material::WarpedNylium
+        | Material::WartBlock
+        | Material::WarpedWartBlock
+        | Material::Magma
+        | Material::EndPortalFrame
+        | Material::EndPortalFrameEye
+        | Material::Deepslate
+        | Material::Sculk
+        | Material::SculkSensor
+        | Material::SculkShrieker
+        | Material::ReinforcedDeepslate => 2,
+        Material::Sand | Material::SoulSand | Material::Glowstone | Material::Shroomlight | Material::EndStone => 3,
         Material::Planks | Material::Brace | Material::Cache => 4,
-        Material::Wood => 5,
+        Material::Wood | Material::CrimsonStem | Material::WarpedStem => 5,
         Material::Leaves => 6,
         Material::Snow => 7,
-        Material::Bricks | Material::Activator => 8,
+        Material::Bricks
+        | Material::Activator
+        | Material::NetherBrick
+        | Material::Purpur
+        | Material::EndStoneBricks
+        | Material::DeepslateBricks
+        | Material::DeepslateTiles => 8,
         Material::Sandstone => SANDSTONE_LAYER,
         Material::Gravel | Material::Cobblestone => 10,
         Material::Clay => 11,

@@ -357,12 +357,156 @@ fn paint(c: &mut Canvas, item: Item) {
                 c.shape(|p| ((p - Vec2::new(x, 0.26)) / Vec2::new(0.05, 0.12)).length() - 1.0, [0.9, 0.76, 0.32]);
             }
         }
+        Item::NetherBrick => brick_block(c, [0.3, 0.1, 0.13], [0.15, 0.05, 0.07]),
+        Item::DeepslateBricks => brick_block(c, [0.27, 0.27, 0.32], [0.14, 0.14, 0.18]),
+        Item::DeepslateTiles => brick_block(c, [0.22, 0.23, 0.28], [0.12, 0.12, 0.16]),
+        Item::EndStoneBricks => brick_block(c, [0.85, 0.85, 0.55], [0.6, 0.6, 0.36]),
+        Item::Purpur => brick_block(c, [0.66, 0.48, 0.68], [0.82, 0.66, 0.84]),
+        Item::Quartz => {
+            c.shape(|p| rotated_square(p, Vec2::splat(0.5), 0.3), [0.93, 0.9, 0.86]);
+            c.shape(|p| rotated_square(p, Vec2::new(0.45, 0.45), 0.08), [1.0, 1.0, 1.0]);
+        }
+        Item::BlazeRod => {
+            c.shape(|p| segment(p, Vec2::new(0.25, 0.78), Vec2::new(0.75, 0.22)) - 0.06, [0.95, 0.65, 0.12]);
+            c.shape(|p| segment(p, Vec2::new(0.25, 0.78), Vec2::new(0.75, 0.22)) - 0.025, [1.0, 0.92, 0.45]);
+        }
+        Item::BlazePowder => {
+            for (x, y, r) in [(0.4, 0.58, 0.16), (0.6, 0.6, 0.15), (0.5, 0.44, 0.15)] {
+                c.shape(|p| p.distance(Vec2::new(x, y)) - r, [0.95, 0.6, 0.1]);
+            }
+            c.speckle([1.0, 0.9, 0.4], 0.6);
+        }
+        Item::NetherWart => {
+            for (x, y, r) in [(0.38, 0.6, 0.15), (0.62, 0.58, 0.15), (0.5, 0.4, 0.16)] {
+                c.shape(|p| p.distance(Vec2::new(x, y)) - r, [0.62, 0.1, 0.14]);
+            }
+            c.speckle([0.85, 0.25, 0.25], 0.6);
+        }
+        Item::Basalt => {
+            c.lump([0.26, 0.26, 0.3], 0.15);
+            c.speckle([0.14, 0.14, 0.17], 0.6);
+        }
+        Item::Blackstone => {
+            c.lump([0.14, 0.12, 0.15], 0.15);
+            c.speckle([0.3, 0.26, 0.2], 0.85);
+        }
+        Item::CrimsonStem | Item::WarpedStem => {
+            let (bark, ring) = if item == Item::CrimsonStem {
+                ([0.5, 0.14, 0.25], [0.85, 0.3, 0.4])
+            } else {
+                ([0.12, 0.42, 0.4], [0.3, 0.8, 0.7])
+            };
+            c.shape(|p| segment(p, Vec2::new(0.28, 0.72), Vec2::new(0.62, 0.38)) - 0.17, bark);
+            c.shape(|p| p.distance(Vec2::new(0.66, 0.34)) - 0.17, ring);
+            c.shape(|p| (p.distance(Vec2::new(0.66, 0.34)) - 0.09).abs() - 0.012, bark);
+        }
+        Item::WartBlock => {
+            c.lump([0.55, 0.08, 0.1], 0.2);
+            c.speckle([0.8, 0.2, 0.2], 0.7);
+        }
+        Item::WarpedWartBlock => {
+            c.lump([0.08, 0.45, 0.4], 0.2);
+            c.speckle([0.2, 0.75, 0.6], 0.7);
+        }
+        Item::Shroomlight => {
+            c.lump([0.95, 0.6, 0.25], 0.2);
+            c.speckle([1.0, 0.9, 0.55], 0.7);
+        }
+        Item::MagmaBlock => {
+            c.lump([0.25, 0.08, 0.06], 0.2);
+            c.speckle([1.0, 0.5, 0.1], 0.65);
+        }
+        Item::MagmaCream => {
+            c.shape(|p| p.distance(Vec2::new(0.5, 0.55)) - 0.25, [0.85, 0.35, 0.08]);
+            c.shape(|p| p.distance(Vec2::new(0.44, 0.48)) - 0.1, [1.0, 0.8, 0.3]);
+        }
+        Item::EnderPearl => {
+            c.shape(|p| p.distance(Vec2::splat(0.5)) - 0.27, [0.1, 0.45, 0.4]);
+            c.shape(|p| p.distance(Vec2::new(0.44, 0.44)) - 0.1, [0.5, 0.95, 0.8]);
+        }
+        Item::EyeOfEnder => {
+            c.shape(|p| p.distance(Vec2::splat(0.5)) - 0.28, [0.1, 0.5, 0.35]);
+            c.shape(|p| ((p - Vec2::splat(0.5)) / Vec2::new(0.2, 0.11)).length() - 1.0, [0.75, 1.0, 0.7]);
+            c.shape(|p| p.distance(Vec2::splat(0.5)) - 0.07, [0.1, 0.05, 0.2]);
+        }
+        Item::EndStone => {
+            c.lump([0.88, 0.88, 0.6], 0.12);
+            c.speckle([0.7, 0.7, 0.42], 0.7);
+        }
+        Item::EndPortalFrame => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.36), 0.04), [0.2, 0.4, 0.3]);
+            c.shape(|p| rounded_box(p, Vec2::new(0.5, 0.36), Vec2::new(0.3, 0.1), 0.02), [0.8, 0.85, 0.6]);
+            c.shape(|p| rounded_box(p, Vec2::new(0.5, 0.7), Vec2::new(0.2, 0.1), 0.02), [0.05, 0.25, 0.2]);
+        }
+        Item::DragonEgg => {
+            c.shape(|p| ((p - Vec2::new(0.5, 0.55)) / Vec2::new(0.24, 0.34)).length() - 1.0, [0.08, 0.04, 0.12]);
+            c.speckle([0.5, 0.2, 0.7], 0.75);
+        }
+        Item::Elytra => {
+            // Two wings, mirrored about the middle.
+            c.shape(
+                |p| {
+                    let q = Vec2::new((p.x - 0.5).abs(), p.y - 0.5);
+                    (rotate(q - Vec2::new(0.2, 0.02), 0.5) / Vec2::new(0.2, 0.34)).length() - 1.0
+                },
+                [0.5, 0.46, 0.62],
+            );
+            c.shape(|p| segment(p, Vec2::new(0.5, 0.22), Vec2::new(0.5, 0.78)) - 0.03, [0.3, 0.27, 0.4]);
+        }
+        Item::JetBooster => {
+            let red = [0.8, 0.2, 0.15];
+            c.shape(|p| rounded_box(p, Vec2::new(0.5, 0.48), Vec2::new(0.13, 0.22), 0.08), IRON);
+            c.shape(|p| trapezoid(p, 0.2, 0.02, 0.26, 0.09), red);
+            for side in [-1.0f32, 1.0] {
+                let x = |dx: f32| 0.5 + side * dx;
+                c.shape(|p| segment(p, Vec2::new(x(0.12), 0.56), Vec2::new(x(0.26), 0.74)) - 0.035, red);
+            }
+            c.shape(|p| trapezoid(p, 0.82, 0.18, 0.02, 0.08), [1.0, 0.65, 0.15]);
+            c.shape(|p| p.distance(Vec2::new(0.5, 0.4)) - 0.06, [0.4, 0.8, 1.0]);
+        }
+        Item::Deepslate => {
+            c.lump([0.24, 0.24, 0.29], 0.15);
+            c.speckle([0.13, 0.13, 0.17], 0.65);
+        }
+        Item::Sculk => {
+            c.lump([0.04, 0.12, 0.16], 0.15);
+            c.speckle([0.2, 0.8, 0.85], 0.8);
+        }
+        Item::SculkSensor => {
+            c.shape(|p| rounded_box(p, Vec2::new(0.5, 0.6), Vec2::new(0.34, 0.22), 0.05), [0.05, 0.2, 0.25]);
+            for x in [0.3, 0.45, 0.6, 0.75] {
+                c.shape(|p| segment(p, Vec2::new(x, 0.46), Vec2::new(x, 0.2)) - 0.03, [0.2, 0.8, 0.85]);
+            }
+        }
+        Item::SculkShrieker => {
+            c.shape(|p| rounded_box(p, Vec2::new(0.5, 0.65), Vec2::new(0.34, 0.18), 0.05), [0.1, 0.3, 0.3]);
+            c.shape(|p| ((p - Vec2::new(0.5, 0.35)) / Vec2::new(0.2, 0.18)).length() - 1.0, [0.9, 0.9, 0.8]);
+            c.shape(|p| ((p - Vec2::new(0.5, 0.38)) / Vec2::new(0.1, 0.09)).length() - 1.0, [0.05, 0.1, 0.1]);
+        }
+        Item::EchoShard => {
+            c.shape(|p| ((p - Vec2::splat(0.5)).abs() / Vec2::new(0.14, 0.32)).element_sum() - 1.0, [0.1, 0.4, 0.5]);
+            c.shape(
+                |p| ((p - Vec2::new(0.47, 0.42)).abs() / Vec2::new(0.05, 0.12)).element_sum() - 1.0,
+                [0.6, 0.95, 1.0],
+            );
+        }
         Item::Bread => {
             c.shape(|p| ((p - Vec2::new(0.5, 0.55)) / Vec2::new(0.36, 0.2)).length() - 1.0, [0.72, 0.46, 0.2]);
             for x in [0.38, 0.5, 0.62] {
                 c.shape(|p| segment(p, Vec2::new(x - 0.04, 0.5), Vec2::new(x + 0.04, 0.42)) - 0.015, [0.9, 0.72, 0.42]);
             }
         }
+    }
+}
+
+/// A block of bricks: `mortar` is drawn over the `color` face.
+fn brick_block(c: &mut Canvas, color: Rgb, mortar: Rgb) {
+    c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.36), 0.04), color);
+    for y in [0.38, 0.5, 0.62] {
+        c.shape(|p| segment(p, Vec2::new(0.16, y), Vec2::new(0.84, y)) - 0.01, mortar);
+    }
+    for (x, y0, y1) in [(0.4, 0.26, 0.38), (0.6, 0.38, 0.5), (0.4, 0.5, 0.62), (0.6, 0.62, 0.74)] {
+        c.shape(|p| segment(p, Vec2::new(x, y0), Vec2::new(x, y1)) - 0.01, mortar);
     }
 }
 

@@ -55,10 +55,58 @@ pub enum Material {
     Bedrock,
     EmeraldOre,
     Cobblestone,
+    /// Dark red bricks of Nether fortresses.
+    NetherBrick,
+    /// Netherrack veined with quartz.
+    QuartzOre,
+    /// Dark volcanic rock.
+    Basalt,
+    /// Black rock of bastions.
+    Blackstone,
+    /// Red fungal soil of the crimson forest.
+    CrimsonNylium,
+    /// Teal fungal soil of the warped forest.
+    WarpedNylium,
+    /// Trunk of a huge crimson fungus.
+    CrimsonStem,
+    /// Trunk of a huge warped fungus.
+    WarpedStem,
+    /// Red cap of a huge fungus.
+    WartBlock,
+    /// Teal cap of a huge fungus.
+    WarpedWartBlock,
+    /// A glowing growth on fungus caps.
+    Shroomlight,
+    /// Rock hot enough to burn, and it glows dimly.
+    Magma,
+    /// Pale rock of the End.
+    EndStone,
+    /// Purple blocks of End cities.
+    Purpur,
+    /// Bricks cut from End stone.
+    EndStoneBricks,
+    /// A portal frame block of the stronghold; unbreakable.
+    EndPortalFrame,
+    /// A portal frame holding an eye; glows, unbreakable.
+    EndPortalFrameEye,
+    /// Dark rock found deep underground.
+    Deepslate,
+    /// Bricks cut from deepslate.
+    DeepslateBricks,
+    /// Tiles cut from deepslate.
+    DeepslateTiles,
+    /// A living carpet of the deep dark.
+    Sculk,
+    /// Hears footsteps nearby.
+    SculkSensor,
+    /// Shrieks when a sensor is stirred.
+    SculkShrieker,
+    /// Unbreakable armour of ancient cities.
+    ReinforcedDeepslate,
 }
 
 impl Material {
-    pub const ALL: [Material; 28] = [
+    pub const ALL: [Material; 52] = [
         Material::Air,
         Material::Grass,
         Material::Dirt,
@@ -87,10 +135,42 @@ impl Material {
         Material::Bedrock,
         Material::EmeraldOre,
         Material::Cobblestone,
+        Material::NetherBrick,
+        Material::QuartzOre,
+        Material::Basalt,
+        Material::Blackstone,
+        Material::CrimsonNylium,
+        Material::WarpedNylium,
+        Material::CrimsonStem,
+        Material::WarpedStem,
+        Material::WartBlock,
+        Material::WarpedWartBlock,
+        Material::Shroomlight,
+        Material::Magma,
+        Material::EndStone,
+        Material::Purpur,
+        Material::EndStoneBricks,
+        Material::EndPortalFrame,
+        Material::EndPortalFrameEye,
+        Material::Deepslate,
+        Material::DeepslateBricks,
+        Material::DeepslateTiles,
+        Material::Sculk,
+        Material::SculkSensor,
+        Material::SculkShrieker,
+        Material::ReinforcedDeepslate,
     ];
 
     pub fn from_u8(value: u8) -> Option<Material> {
         Self::ALL.get(value as usize).copied()
+    }
+
+    /// Blocks no tool or blast can remove.
+    pub fn unbreakable(self) -> bool {
+        matches!(
+            self,
+            Material::Bedrock | Material::EndPortalFrame | Material::EndPortalFrameEye | Material::ReinforcedDeepslate
+        )
     }
 }
 
@@ -358,6 +438,10 @@ mod tests {
         }
         assert_eq!(Material::Cache as u8, 23);
         assert_eq!(Material::Obsidian as u8, 22);
+        assert_eq!(Material::EmeraldOre as u8, 26);
+        assert_eq!(Material::Cobblestone as u8, 27);
+        assert_eq!(Material::NetherBrick as u8, 28);
+        assert_eq!(Material::ReinforcedDeepslate as u8, 51);
     }
 
     #[test]

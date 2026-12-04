@@ -298,7 +298,8 @@ fn footsteps(
             Material::Snow | Material::Sand | Material::Gravel => Sfx::StepSnow,
             Material::Sandstone | Material::Ice => Sfx::StepStone,
             Material::Planks | Material::Wood => Sfx::StepWood,
-            Material::SoulSand => Sfx::StepSnow,
+            Material::SoulSand | Material::Sculk | Material::SculkSensor | Material::SculkShrieker => Sfx::StepSnow,
+            Material::CrimsonStem | Material::WarpedStem => Sfx::StepWood,
             Material::Stone
             | Material::Bricks
             | Material::CoalOre
@@ -309,7 +310,21 @@ fn footsteps(
             | Material::Netherrack
             | Material::Obsidian
             | Material::Bedrock
-            | Material::Glowstone => Sfx::StepStone,
+            | Material::Glowstone
+            | Material::NetherBrick
+            | Material::QuartzOre
+            | Material::Basalt
+            | Material::Blackstone
+            | Material::Magma
+            | Material::EndStone
+            | Material::Purpur
+            | Material::EndStoneBricks
+            | Material::EndPortalFrame
+            | Material::EndPortalFrameEye
+            | Material::Deepslate
+            | Material::DeepslateBricks
+            | Material::DeepslateTiles
+            | Material::ReinforcedDeepslate => Sfx::StepStone,
             _ => Sfx::StepGrass,
         };
         sounds.write(PlaySound { volume: 0.5, ..PlaySound::ui(sfx) });
@@ -352,8 +367,11 @@ fn creatures(
                 MobKind::Spider => Sfx::Hiss,
                 MobKind::Skeleton => Sfx::Rattle,
                 MobKind::Pigman => Sfx::Oink,
-                MobKind::Ghast => Sfx::Moan,
-                MobKind::Cow | MobKind::Chicken | MobKind::Creeper => continue,
+                MobKind::Ghast | MobKind::EnderDragon | MobKind::Enderman => Sfx::Moan,
+                MobKind::Blaze => Sfx::Hiss,
+                MobKind::WitherSkeleton => Sfx::Rattle,
+                MobKind::Warden => Sfx::Growl,
+                MobKind::Cow | MobKind::Chicken | MobKind::Creeper | MobKind::MagmaCube => continue,
             };
             sounds.write(PlaySound::at(sfx, transform.translation + Vec3::Y));
         }

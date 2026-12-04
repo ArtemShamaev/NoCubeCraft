@@ -147,7 +147,7 @@ fn pop_off(
         return;
     }
     for (entity, prop, transform) in &props {
-        if !matches!(prop.0, PropKind::Torch | PropKind::Wheat) {
+        if !matches!(prop.0, PropKind::Torch | PropKind::Wheat | PropKind::NetherWart) {
             continue;
         }
         let under = ((transform.translation - Vec3::Y * 0.1) / CELL).floor().as_ivec3();
@@ -243,6 +243,9 @@ fn break_props(
             PropKind::CraftingTable => &[(Item::CraftingTable, 1)],
             PropKind::Chest => &[(Item::Chest, 1)],
             PropKind::Tnt => &[(Item::Tnt, 1)],
+            PropKind::NetherWart if crop.is_some_and(Crop::ripe) => &[(Item::NetherWart, 3)],
+            PropKind::NetherWart => &[(Item::NetherWart, 1)],
+            PropKind::EndCrystal => &[],
         };
         let at = transform.translation + Vec3::Y * 0.3;
         // Whatever was inside spills out.
@@ -283,6 +286,9 @@ pub struct PropAssets {
     flame: Handle<Mesh>,
     crop: Handle<Mesh>,
     wheat: [Handle<StandardMaterial>; WHEAT_STAGES],
+    wart: [Handle<StandardMaterial>; WHEAT_STAGES],
+    crystal: Handle<StandardMaterial>,
+    bedrock: Handle<StandardMaterial>,
     table: Handle<WorldAsset>,
     chest: Handle<WorldAsset>,
     /// The chest's lid opening and closing.
@@ -309,6 +315,7 @@ fn setup(
     let wood = color(0.55, 0.38, 0.22);
     let tnt = color(0.75, 0.12, 0.08);
     let paper = color(0.92, 0.9, 0.84);
+    let bedrock = color(0.12, 0.12, 0.13);
     let wheat_colors = [(0.30, 0.55, 0.18), (0.42, 0.60, 0.20), (0.62, 0.62, 0.22), (0.86, 0.72, 0.30)];
     let wheat = wheat_colors.map(|(r, g, b)| {
         materials.add(StandardMaterial {
@@ -318,6 +325,21 @@ fn setup(
             double_sided: true,
             ..default()
         })
+    });
+    let wart_colors = [(0.35, 0.10, 0.10), (0.5, 0.1, 0.12), (0.62, 0.1, 0.14), (0.75, 0.1, 0.16)];
+    let wart = wart_colors.map(|(r, g, b)| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(r, g, b),
+            perceptual_roughness: 0.9,
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        })
+    });
+    let crystal = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.5, 0.85),
+        emissive: LinearRgba::rgb(8.0, 2.0, 5.0),
+        ..default()
     });
     let glow = materials.add(StandardMaterial {
         base_color: Color::srgb(1.0, 0.6, 0.2),
@@ -336,6 +358,9 @@ fn setup(
         flame: meshes.add(Sphere::new(0.08).mesh().ico(1).expect("small subdivision count")),
         crop: meshes.add(crop_mesh()),
         wheat,
+        wart,
+        crystal,
+        bedrock,
         table: model("workbench"),
         chest: model("chest"),
         lid: (graphs.add(lid), [nodes[0], nodes[1]]),
@@ -353,7 +378,7 @@ pub fn spawn(commands: &mut Commands, kind: PropKind, transform: Transform, age:
         PropKind::Chest => {
             entity.insert((ChestState::default(), Lid(0)));
         }
-        PropKind::Wheat => {
+        PropKind::Wheat | PropKind::NetherWart => {
             entity.insert(Crop { age, stage: stage(age) });
         }
         _ => {}
@@ -439,8 +464,9 @@ fn dress(add: On<Add<Prop>>, mut commands: Commands, props: Query<(&Prop, Option
                 ));
             });
         }
-        PropKind::Wheat => {
+        PropKind::Wheat | PropKind::NetherWart => {
             let stage = crop.map_or(0, |c| c.stage);
+            let leaves = if kind == PropKind::Wheat { &assets.wheat } else { &assets.wart };
             entity.insert((
                 Collider::compound(vec![(Vec3::Y * 0.3, Quat::IDENTITY, Collider::cuboid(0.8, 0.6, 0.8))]),
                 walkthrough,
@@ -448,10 +474,17 @@ fn dress(add: On<Add<Prop>>, mut commands: Commands, props: Query<(&Prop, Option
             entity.with_children(|p| {
                 p.spawn((
                     Mesh3d(assets.crop.clone()),
-                    MeshMaterial3d(assets.wheat[stage].clone()),
+                    MeshMaterial3d(leaves[stage].clone()),
                     Transform::from_scale(crop_scale(stage)),
                     NotShadowCaster,
                 ));
+            });
+        }
+        PropKind::EndCrystal => {
+            entity.insert(Collider::compound(vec![(Vec3::Y * 0.8, Quat::IDENTITY, Collider::cuboid(0.9, 1.6, 0.9))]));
+            entity.with_children(|p| {
+                p.spawn(cube(&assets.bedrock, Vec3::new(0.9, 0.5, 0.9), Vec3::Y * 0.25));
+                p.spawn((cube(&assets.crystal, Vec3::splat(0.6), Vec3::Y * 1.1), NotShadowCaster));
             });
         }
     }
@@ -490,15 +523,16 @@ fn grow(time: Res<Time>, mut crops: Query<&mut Crop>) {
 
 fn show_crops(
     assets: Res<PropAssets>,
-    crops: Query<(&Crop, &Children), Changed<Crop>>,
+    crops: Query<(&Crop, &Prop, &Children), Changed<Crop>>,
     mut parts: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
-    for (crop, children) in &crops {
+    for (crop, prop, children) in &crops {
         let stage = crop.stage;
+        let leaves = if prop.0 == PropKind::Wheat { &assets.wheat } else { &assets.wart };
         for &child in children {
             if let Ok((mut transform, mut material)) = parts.get_mut(child) {
                 transform.scale = crop_scale(stage);
-                material.0 = assets.wheat[stage].clone();
+                material.0 = leaves[stage].clone();
             }
         }
     }

@@ -83,6 +83,37 @@ pub enum Item {
     RottenFlesh,
     Gunpowder,
     Tnt,
+    /// Nether bricks, as a block.
+    NetherBrick,
+    Quartz,
+    BlazeRod,
+    BlazePowder,
+    NetherWart,
+    Basalt,
+    Blackstone,
+    CrimsonStem,
+    WarpedStem,
+    Shroomlight,
+    MagmaBlock,
+    MagmaCream,
+    WartBlock,
+    WarpedWartBlock,
+    EnderPearl,
+    EyeOfEnder,
+    EndStone,
+    Purpur,
+    EndStoneBricks,
+    EndPortalFrame,
+    DragonEgg,
+    Elytra,
+    JetBooster,
+    Deepslate,
+    DeepslateBricks,
+    DeepslateTiles,
+    Sculk,
+    SculkSensor,
+    SculkShrieker,
+    EchoShard,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,6 +147,9 @@ pub enum PropKind {
     CraftingTable,
     Chest,
     Tnt,
+    NetherWart,
+    /// A glowing pink crystal floating over a block of bedrock.
+    EndCrystal,
 }
 
 impl Item {
@@ -193,11 +227,45 @@ impl Item {
             Item::RottenFlesh => "Гнилая плоть",
             Item::Gunpowder => "Порох",
             Item::Tnt => "Динамит",
+            Item::NetherBrick => "Незер-кирпич",
+            Item::Quartz => "Кварц",
+            Item::BlazeRod => "Огненный стержень",
+            Item::BlazePowder => "Огненный порошок",
+            Item::NetherWart => "Незер-нарост",
+            Item::Basalt => "Базальт",
+            Item::Blackstone => "Чёрный камень",
+            Item::CrimsonStem => "Багровый стебель",
+            Item::WarpedStem => "Искажённый стебель",
+            Item::Shroomlight => "Гриболампа",
+            Item::MagmaBlock => "Магмовый блок",
+            Item::MagmaCream => "Магмовый крем",
+            Item::WartBlock => "Блок нароста",
+            Item::WarpedWartBlock => "Блок искажённого нароста",
+            Item::EnderPearl => "Жемчуг Края",
+            Item::EyeOfEnder => "Око Края",
+            Item::EndStone => "Камень Края",
+            Item::Purpur => "Пурпур",
+            Item::EndStoneBricks => "Кирпичи Края",
+            Item::EndPortalFrame => "Рамка портала Края",
+            Item::DragonEgg => "Яйцо дракона",
+            Item::Elytra => "Элитры",
+            Item::JetBooster => "Реактивный ускоритель",
+            Item::Deepslate => "Глубинный сланец",
+            Item::DeepslateBricks => "Глубинные кирпичи",
+            Item::DeepslateTiles => "Глубинная плитка",
+            Item::Sculk => "Скалк",
+            Item::SculkSensor => "Скалковый датчик",
+            Item::SculkShrieker => "Скалковый крикун",
+            Item::EchoShard => "Осколок эха",
         }
     }
 
     pub fn max_stack(self) -> u32 {
-        if self.tool().is_some() || matches!(self, Item::Bow | Item::FlintAndSteel) { 1 } else { 999 }
+        if self.tool().is_some() || matches!(self, Item::Bow | Item::FlintAndSteel | Item::Elytra | Item::JetBooster) {
+            1
+        } else {
+            999
+        }
     }
 
     pub fn tool(self) -> Option<Tool> {
@@ -255,6 +323,25 @@ impl Item {
             Item::SoulSand => Some(Material::SoulSand),
             Item::Bedrock => Some(Material::Bedrock),
             Item::Cobblestone => Some(Material::Cobblestone),
+            Item::NetherBrick => Some(Material::NetherBrick),
+            Item::Basalt => Some(Material::Basalt),
+            Item::Blackstone => Some(Material::Blackstone),
+            Item::CrimsonStem => Some(Material::CrimsonStem),
+            Item::WarpedStem => Some(Material::WarpedStem),
+            Item::Shroomlight => Some(Material::Shroomlight),
+            Item::MagmaBlock => Some(Material::Magma),
+            Item::WartBlock => Some(Material::WartBlock),
+            Item::WarpedWartBlock => Some(Material::WarpedWartBlock),
+            Item::EndStone => Some(Material::EndStone),
+            Item::Purpur => Some(Material::Purpur),
+            Item::EndStoneBricks => Some(Material::EndStoneBricks),
+            Item::EndPortalFrame => Some(Material::EndPortalFrame),
+            Item::Deepslate => Some(Material::Deepslate),
+            Item::DeepslateBricks => Some(Material::DeepslateBricks),
+            Item::DeepslateTiles => Some(Material::DeepslateTiles),
+            Item::Sculk => Some(Material::Sculk),
+            Item::SculkSensor => Some(Material::SculkSensor),
+            Item::SculkShrieker => Some(Material::SculkShrieker),
             _ => None,
         }
     }
@@ -282,17 +369,40 @@ impl Item {
             Material::Cactus => Some(Item::Cactus),
             Material::Brace => Some(Item::Brace),
             Material::Activator => Some(Item::Activator),
-            Material::Netherrack => Some(Item::Netherrack),
+            Material::Netherrack | Material::CrimsonNylium | Material::WarpedNylium => Some(Item::Netherrack),
             Material::Glowstone => Some(Item::Glowstone),
             Material::SoulSand => Some(Item::SoulSand),
             Material::Obsidian => pickaxe.is_some_and(|t| t >= 3).then_some(Item::Obsidian),
             Material::EmeraldOre => pickaxe.is_some_and(|t| t >= 2).then_some(Item::Emerald),
-            Material::Cache | Material::Bedrock => None,
+            Material::QuartzOre => pickaxe.is_some().then_some(Item::Quartz),
+            Material::NetherBrick => Some(Item::NetherBrick),
+            Material::Basalt => Some(Item::Basalt),
+            Material::Blackstone => Some(Item::Blackstone),
+            Material::CrimsonStem => Some(Item::CrimsonStem),
+            Material::WarpedStem => Some(Item::WarpedStem),
+            Material::WartBlock => Some(Item::WartBlock),
+            Material::WarpedWartBlock => Some(Item::WarpedWartBlock),
+            Material::Shroomlight => Some(Item::Shroomlight),
+            Material::Magma => Some(Item::MagmaBlock),
+            Material::EndStone => Some(Item::EndStone),
+            Material::Purpur => Some(Item::Purpur),
+            Material::EndStoneBricks => Some(Item::EndStoneBricks),
+            Material::Deepslate => Some(Item::Deepslate),
+            Material::DeepslateBricks => Some(Item::DeepslateBricks),
+            Material::DeepslateTiles => Some(Item::DeepslateTiles),
+            Material::Sculk => Some(Item::Sculk),
+            Material::SculkSensor => Some(Item::SculkSensor),
+            Material::SculkShrieker => Some(Item::SculkShrieker),
+            Material::Cache
+            | Material::Bedrock
+            | Material::EndPortalFrame
+            | Material::EndPortalFrameEye
+            | Material::ReinforcedDeepslate => None,
         }
     }
 
     /// Every item, for the creative catalogue and commands.
-    pub const ALL: [Item; 72] = [
+    pub const ALL: [Item; 102] = [
         Item::Dirt,
         Item::Cobblestone,
         Item::Stone,
@@ -315,6 +425,17 @@ impl Item {
         Item::Emerald,
         Item::Flint,
         Item::Gunpowder,
+        Item::Quartz,
+        Item::NetherWart,
+        Item::BlazeRod,
+        Item::BlazePowder,
+        Item::MagmaCream,
+        Item::EnderPearl,
+        Item::EyeOfEnder,
+        Item::EchoShard,
+        Item::DragonEgg,
+        Item::Elytra,
+        Item::JetBooster,
         Item::Stick,
         Item::CraftingTable,
         Item::Furnace,
@@ -327,6 +448,25 @@ impl Item {
         Item::SoulSand,
         Item::Glowstone,
         Item::Bedrock,
+        Item::NetherBrick,
+        Item::Basalt,
+        Item::Blackstone,
+        Item::CrimsonStem,
+        Item::WarpedStem,
+        Item::WartBlock,
+        Item::WarpedWartBlock,
+        Item::Shroomlight,
+        Item::MagmaBlock,
+        Item::EndStone,
+        Item::EndStoneBricks,
+        Item::Purpur,
+        Item::EndPortalFrame,
+        Item::Deepslate,
+        Item::DeepslateBricks,
+        Item::DeepslateTiles,
+        Item::Sculk,
+        Item::SculkSensor,
+        Item::SculkShrieker,
         Item::Tnt,
         Item::Torch,
         Item::Bed,
@@ -404,6 +544,7 @@ impl Item {
             Item::CraftingTable => Some(PropKind::CraftingTable),
             Item::Chest => Some(PropKind::Chest),
             Item::Tnt => Some(PropKind::Tnt),
+            Item::NetherWart => Some(PropKind::NetherWart),
             _ => None,
         }
     }

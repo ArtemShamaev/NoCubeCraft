@@ -114,6 +114,12 @@ pub enum MobKind {
     Pigman,
     Ghast,
     Creeper,
+    Blaze,
+    WitherSkeleton,
+    MagmaCube,
+    Enderman,
+    EnderDragon,
+    Warden,
 }
 
 /// What makes each kind of creature different.
@@ -222,7 +228,7 @@ impl MobKind {
         MobKind::ALL.into_iter().find(|k| format!("{k:?}").eq_ignore_ascii_case(name))
     }
 
-    pub const ALL: [MobKind; 11] = [
+    pub const ALL: [MobKind; 17] = [
         MobKind::Sheep,
         MobKind::Zombie,
         MobKind::Cow,
@@ -234,6 +240,12 @@ impl MobKind {
         MobKind::Pigman,
         MobKind::Ghast,
         MobKind::Creeper,
+        MobKind::Blaze,
+        MobKind::WitherSkeleton,
+        MobKind::MagmaCube,
+        MobKind::Enderman,
+        MobKind::EnderDragon,
+        MobKind::Warden,
     ];
 
     pub fn species(self) -> &'static Species {
@@ -414,6 +426,102 @@ impl MobKind {
                 fireproof: false,
                 tint: None,
             },
+            MobKind::Blaze => &Species {
+                health: 20.0,
+                radius: 0.4,
+                height: 1.8,
+                walk: 1.2,
+                run: 3.0,
+                damage: 3.0,
+                drops: &[(Item::BlazeRod, 0, 1)],
+                model: "",
+                clips: [0; 6],
+                scale: 1.0,
+                neutral: false,
+                flying: false,
+                fireproof: true,
+                tint: None,
+            },
+            MobKind::WitherSkeleton => &Species {
+                health: 20.0,
+                radius: 0.4,
+                height: 2.4,
+                walk: 1.2,
+                run: 3.2,
+                damage: 5.0,
+                drops: &[(Item::Coal, 0, 1), (Item::Bone, 0, 2)],
+                model: "models/skeleton.glb",
+                clips: [3, 6, 5, 0, 2, 1],
+                scale: 0.8,
+                neutral: false,
+                flying: false,
+                fireproof: true,
+                tint: Some([0.15, 0.15, 0.17]),
+            },
+            MobKind::MagmaCube => &Species {
+                health: 16.0,
+                radius: 0.5,
+                height: 0.9,
+                walk: 1.0,
+                run: 2.6,
+                damage: 3.0,
+                drops: &[(Item::MagmaCream, 0, 1)],
+                model: "",
+                clips: [0; 6],
+                scale: 1.0,
+                neutral: false,
+                flying: false,
+                fireproof: true,
+                tint: None,
+            },
+            MobKind::Enderman => &Species {
+                health: 40.0,
+                radius: 0.3,
+                height: 2.9,
+                walk: 1.4,
+                run: 4.5,
+                damage: 4.0,
+                drops: &[(Item::EnderPearl, 0, 1)],
+                model: "",
+                clips: [0; 6],
+                scale: 1.0,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+                tint: None,
+            },
+            MobKind::EnderDragon => &Species {
+                health: 200.0,
+                radius: 2.5,
+                height: 2.5,
+                walk: 2.0,
+                run: 5.0,
+                damage: 10.0,
+                drops: &[],
+                model: "",
+                clips: [0; 6],
+                scale: 1.0,
+                neutral: false,
+                flying: true,
+                fireproof: true,
+                tint: None,
+            },
+            MobKind::Warden => &Species {
+                health: 500.0,
+                radius: 0.6,
+                height: 2.9,
+                walk: 1.0,
+                run: 3.0,
+                damage: 12.0,
+                drops: &[],
+                model: "",
+                clips: [0; 6],
+                scale: 1.0,
+                neutral: false,
+                flying: false,
+                fireproof: true,
+                tint: None,
+            },
         }
     }
 
@@ -574,6 +682,13 @@ struct Shapes {
     ghast: Handle<StandardMaterial>,
     creeper: Handle<StandardMaterial>,
     creeper_dark: Handle<StandardMaterial>,
+    blaze: Handle<StandardMaterial>,
+    blaze_rod: Handle<StandardMaterial>,
+    magma: Handle<StandardMaterial>,
+    black: Handle<StandardMaterial>,
+    purple: Handle<StandardMaterial>,
+    warden: Handle<StandardMaterial>,
+    warden_glow: Handle<StandardMaterial>,
     dark: Handle<StandardMaterial>,
 }
 
@@ -604,6 +719,16 @@ fn setup(
         })
     };
     commands.insert_resource(MobModels(MobKind::ALL.map(&mut load).into()));
+    let purple = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.8, 0.3, 1.0),
+        emissive: LinearRgba::rgb(6.0, 1.5, 9.0),
+        ..default()
+    });
+    let warden_glow = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.4, 0.9, 0.9),
+        emissive: LinearRgba::rgb(0.8, 3.0, 3.0),
+        ..default()
+    });
     let mut color = |r: f32, g: f32, b: f32, roughness: f32| {
         materials.add(StandardMaterial {
             base_color: Color::srgb(r, g, b),
@@ -618,6 +743,13 @@ fn setup(
         ghast: color(0.93, 0.93, 0.91, 0.6),
         creeper: color(0.32, 0.62, 0.24, 0.9),
         creeper_dark: color(0.18, 0.4, 0.14, 0.9),
+        blaze: color(0.95, 0.75, 0.15, 0.7),
+        blaze_rod: color(0.95, 0.5, 0.1, 0.7),
+        magma: color(0.3, 0.06, 0.03, 0.8),
+        black: color(0.03, 0.02, 0.04, 0.6),
+        purple,
+        warden: color(0.07, 0.18, 0.2, 0.9),
+        warden_glow,
         dark: color(0.05, 0.05, 0.05, 0.9),
     });
 }
@@ -712,7 +844,7 @@ fn dress_mob(
         );
 }
 
-/// Ghasts and creepers, put together from balls, capsules and blocks, facing -Z like the mobs.
+/// Ghasts, creepers and the like, put together from balls, capsules and blocks, facing -Z like the mobs.
 fn build(commands: &mut Commands, mob: Entity, kind: MobKind, s: &Shapes) {
     let root = commands.spawn((Transform::default(), Visibility::default(), ChildOf(mob))).id();
     let mut part = |mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, at: Vec3, size: Vec3| {
@@ -737,7 +869,61 @@ fn build(commands: &mut Commands, mob: Entity, kind: MobKind, s: &Shapes) {
             }
             part(&s.block, &s.dark, Vec3::new(0.0, 1.65, -1.22), Vec3::new(0.35, 0.28, 0.25));
         }
-        _ => {
+        MobKind::Blaze => {
+            part(&s.block, &s.blaze, Vec3::Y * 1.5, Vec3::splat(0.5));
+            for x in [-0.12, 0.12] {
+                part(&s.block, &s.dark, Vec3::new(x, 1.55, -0.26), Vec3::new(0.1, 0.1, 0.01));
+            }
+            // Rods circling the body.
+            for i in 0..8 {
+                let angle = i as f32 * TAU / 8.0;
+                let ring = if i % 2 == 0 { 0.45 } else { 0.3 };
+                let at = Vec3::new(angle.cos() * ring, 0.55 + 0.35 * (i % 3) as f32, angle.sin() * ring);
+                part(&s.block, &s.blaze_rod, at, Vec3::new(0.1, 0.5, 0.1));
+            }
+            part(&s.block, &s.blaze, Vec3::Y * 0.9, Vec3::new(0.2, 0.3, 0.2));
+        }
+        MobKind::MagmaCube => {
+            part(&s.block, &s.magma, Vec3::Y * 0.45, Vec3::splat(0.9));
+            for x in [-0.22, 0.22] {
+                part(&s.block, &s.warden_glow, Vec3::new(x, 0.55, -0.46), Vec3::new(0.16, 0.1, 0.01));
+            }
+            part(&s.block, &s.blaze_rod, Vec3::new(0.0, 0.3, -0.46), Vec3::new(0.5, 0.06, 0.01));
+        }
+        MobKind::Enderman => {
+            for x in [-0.1, 0.1] {
+                part(&s.block, &s.black, Vec3::new(x, 0.65, 0.0), Vec3::new(0.13, 1.3, 0.13));
+            }
+            part(&s.block, &s.black, Vec3::new(0.0, 1.75, 0.0), Vec3::new(0.4, 0.9, 0.22));
+            part(&s.block, &s.black, Vec3::new(0.0, 2.45, 0.0), Vec3::splat(0.36));
+            for x in [-0.28, 0.28] {
+                part(&s.block, &s.black, Vec3::new(x, 1.7, 0.0), Vec3::new(0.1, 1.3, 0.1));
+            }
+            for x in [-0.09, 0.09] {
+                part(&s.block, &s.purple, Vec3::new(x, 2.45, -0.185), Vec3::new(0.1, 0.04, 0.01));
+            }
+        }
+        MobKind::EnderDragon => {
+            part(&s.block, &s.black, Vec3::Y * 1.25, Vec3::new(1.6, 1.2, 4.0));
+            part(&s.block, &s.black, Vec3::new(0.0, 1.6, -2.7), Vec3::new(0.9, 0.7, 1.3));
+            part(&s.block, &s.black, Vec3::new(0.0, 1.2, 3.4), Vec3::new(0.5, 0.4, 3.0));
+            for side in [-1.0f32, 1.0] {
+                part(&s.block, &s.black, Vec3::new(side * 3.6, 1.7, 0.2), Vec3::new(5.2, 0.12, 2.2));
+                part(&s.block, &s.purple, Vec3::new(side * 0.3, 1.8, -3.35), Vec3::new(0.12, 0.1, 0.01));
+            }
+        }
+        MobKind::Warden => {
+            part(&s.block, &s.warden, Vec3::new(0.0, 1.75, 0.0), Vec3::new(1.2, 1.3, 0.7));
+            part(&s.block, &s.warden, Vec3::new(0.0, 2.6, -0.05), Vec3::new(0.9, 0.6, 0.6));
+            part(&s.block, &s.warden_glow, Vec3::new(0.0, 2.0, -0.36), Vec3::new(0.5, 0.35, 0.02));
+            for x in [-0.35, 0.35] {
+                part(&s.block, &s.warden, Vec3::new(x, 0.55, 0.0), Vec3::new(0.4, 1.1, 0.4));
+            }
+            for x in [-0.85, 0.85] {
+                part(&s.block, &s.warden, Vec3::new(x, 1.5, 0.0), Vec3::new(0.5, 1.8, 0.5));
+            }
+        }
+        MobKind::Creeper => {
             part(&s.limb, &s.creeper, Vec3::Y * 0.85, Vec3::new(0.48, 0.42, 0.34));
             part(&s.block, &s.creeper, Vec3::Y * 1.5, Vec3::splat(0.55));
             for x in [-0.12, 0.12] {
@@ -750,6 +936,7 @@ fn build(commands: &mut Commands, mob: Entity, kind: MobKind, s: &Shapes) {
                 }
             }
         }
+        _ => {}
     }
     commands.entity(mob).insert(Shaped(root));
 }
@@ -763,7 +950,8 @@ fn swell(time: Res<Time>, mobs: Query<(Entity, &Mob, &Shaped)>, mut parts: Query
         let fuse = mob.fuse.map_or(0.0, |f| (f / CREEPER_FUSE).min(1.0));
         let flicker = if fuse > 0.0 { 1.0 + 0.05 * (time.elapsed_secs() * 20.0).sin() } else { 1.0 };
         t.scale = Vec3::splat((1.0 + 0.25 * fuse) * flicker);
-        t.translation.y = if mob.kind == MobKind::Ghast { 0.15 * phase.sin() } else { 0.0 };
+        t.translation.y =
+            if matches!(mob.kind, MobKind::Ghast | MobKind::EnderDragon) { 0.15 * phase.sin() } else { 0.0 };
         if let Some(left) = mob.dying {
             t.rotation = Quat::from_rotation_z((1.0 - left / DEATH_SECS).clamp(0.0, 1.0) * 1.5);
         }

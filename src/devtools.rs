@@ -5,6 +5,7 @@
 //! `NOCUBECRAFT_OPEN=<world> NOCUBECRAFT_SEED=<seed> NOCUBECRAFT_AT="x y z yaw pitch"
 //!  NOCUBECRAFT_TIME=0.25 NOCUBECRAFT_SHOT=shot.png cargo run`
 //!
+//! `NOCUBECRAFT_SETTLE=<seconds>` is how long they get before the shot (default 4).
 //! `NOCUBECRAFT_LAND=<metres>` puts the player that high over the ground at x and z.
 //! `NOCUBECRAFT_PORTAL=1` also builds a lit portal around the player, to go through it, and
 //! `NOCUBECRAFT_SUMMON="ghast creeper"` puts creatures in a row in front of them.
@@ -177,7 +178,8 @@ fn shoot(
         && !std::mem::replace(&mut *summoned, true)
     {
         summon(&mut summons, player, transform.translation);
-        *quiet = 0.0;
+        let settle: f32 = var("NOCUBECRAFT_SETTLE").and_then(|v| v.parse().ok()).unwrap_or(4.0);
+        *quiet = 4.0 - settle;
         return;
     }
     let path = var("NOCUBECRAFT_SHOT").unwrap_or_else(|| "shot.png".into());

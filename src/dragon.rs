@@ -16,7 +16,7 @@ use crate::{
     end::EndProgress,
     explosions::Explode,
     items::{Item, PropKind, Stack},
-    mobs::{Mob, MobKind, Shaped, spawn_mob},
+    mobs::{Mob, MobKind, spawn_mob},
     net::{AvatarOf, Notice},
     player::Player,
     props::{self, Prop},
@@ -46,7 +46,7 @@ impl Plugin for DragonPlugin {
         app.init_resource::<Crystals>()
             .add_systems(OnEnter(AppState::Game), spawn_ui.after(LoadWorld))
             .add_systems(OnExit(AppState::Game), |mut c: ResMut<Crystals>| *c = Crystals::default())
-            .add_systems(Update, (armor, show_bar, flap, show_beam).run_if(in_state(AppState::Game)))
+            .add_systems(Update, (armor, show_bar, show_beam).run_if(in_state(AppState::Game)))
             .add_systems(Update, (tend, crystals).chain().run_if(in_state(AppState::Game)).run_if(crate::net::authority))
             .add_systems(
                 Update,
@@ -115,9 +115,9 @@ fn armor(mut commands: Commands, mobs: Query<(Entity, &Mob), Added<Mob>>) {
     for (entity, mob) in &mobs {
         if mob.kind == MobKind::EnderDragon {
             commands.entity(entity).insert(Collider::compound(vec![
-                (Vec3::new(0.0, 1.3, 0.2), Quat::IDENTITY, Collider::cuboid(1.8, 1.6, 7.0)),
-                (Vec3::new(0.0, 1.6, -2.7), Quat::IDENTITY, Collider::cuboid(1.2, 1.0, 1.6)),
-                (Vec3::new(0.0, 1.7, 0.2), Quat::IDENTITY, Collider::cuboid(12.0, 0.8, 2.6)),
+                (Vec3::new(0.0, 2.0, 0.5), Quat::IDENTITY, Collider::cuboid(2.4, 2.4, 9.0)),
+                (Vec3::new(0.0, 2.2, -6.5), Quat::IDENTITY, Collider::cuboid(1.8, 1.6, 3.0)),
+                (Vec3::new(0.0, 3.0, 0.0), Quat::IDENTITY, Collider::cuboid(16.0, 1.0, 4.5)),
             ]));
         }
     }
@@ -230,6 +230,7 @@ fn fly(
         body.jump = false;
         body.descend = false;
         mob.flash = (mob.flash - dt).max(0.0);
+        mob.since_attack += dt;
         if !mob.alive() {
             f.pos.y -= 2.0 * dt;
             transform.translation = f.pos;
@@ -265,6 +266,7 @@ fn fly(
                 let to = target - f.pos;
                 if !f.struck && near.is_some_and(|(p, _)| (p + Vec3::Y).distance(f.pos + Vec3::Y * 1.3) < 4.2) {
                     f.struck = true;
+                    mob.since_attack = 0.0;
                     let (p, who) = near.expect("someone was near");
                     strikes.push((who, species.damage, (p - f.pos).with_y(0.0).normalize_or_zero() * 12.0 + Vec3::Y * 5.0));
                     sounds.write(PlaySound::at(Sfx::Hit, f.pos));
@@ -288,6 +290,7 @@ fn fly(
                 f.pulse -= dt;
                 if f.pulse <= 0.0 {
                     f.pulse = 1.6;
+                    mob.since_attack = 0.0;
                     for (p, who) in people.iter().filter(|(p, _)| p.distance(f.pos) < 8.0) {
                         strikes.push((*who, species.damage * 0.4, (*p - f.pos).with_y(0.0).normalize_or_zero() * 9.0 + Vec3::Y * 4.0));
                     }
@@ -436,31 +439,6 @@ fn show_bar(
     let fill = parts.get(1).and_then(|frame| children.get(*frame).ok()).and_then(|c| c.first().copied());
     if let Some(mut node) = fill.and_then(|f| fills.get_mut(f).ok()) {
         node.width = percent(100.0 * (mob.health / mob.kind.species().health).clamp(0.0, 1.0));
-    }
-}
-
-/// Wings beat: the two wing blocks of the shape-built dragon swing about the shoulders.
-fn flap(
-    time: Res<Time>,
-    dragons: Query<(&Mob, &Shaped, Option<&Flight>)>,
-    parts: Query<&Children>,
-    mut transforms: Query<&mut Transform>,
-) {
-    for (mob, shaped, flight) in &dragons {
-        if mob.kind != MobKind::EnderDragon {
-            continue;
-        }
-        let Ok(children) = parts.get(shaped.0) else { continue };
-        let rate = if flight.is_some_and(|f| f.phase == Phase::Perch) { 1.2 } else { 3.5 };
-        let a = 0.45 * (time.elapsed_secs() * rate).sin();
-        for (side, index) in [(-1.0f32, 3), (1.0, 5)] {
-            let Some(&wing) = children.get(index) else { continue };
-            let Ok(mut t) = transforms.get_mut(wing) else { continue };
-            let turn = Quat::from_rotation_z(side * a);
-            let shoulder = Vec3::new(side * 1.0, 1.7, 0.2);
-            t.translation = shoulder + turn * Vec3::new(side * 2.6, 0.0, 0.0);
-            t.rotation = turn;
-        }
     }
 }
 

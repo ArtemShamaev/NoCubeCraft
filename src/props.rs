@@ -27,6 +27,8 @@ use crate::{
 /// Seconds for wheat to grow from seed to harvest.
 pub const WHEAT_GROW_SECS: f32 = 90.0;
 const WHEAT_STAGES: usize = 4;
+/// Where an end crystal's centre floats above its base.
+const CRYSTAL_HEIGHT: f32 = 1.2;
 /// Torches keep zombies from appearing this close.
 pub const TORCH_SAFE_RADIUS: f32 = 12.0;
 /// Seconds from lighting dynamite to the bang, and how big the bang is.
@@ -53,7 +55,7 @@ impl Plugin for PropsPlugin {
                     .run_if(in_state(AppState::Game))
                     .run_if(crate::net::authority),
             )
-            .add_systems(Update, (show_crops, swing_lids, flash_fuses).run_if(in_state(AppState::Game)));
+            .add_systems(Update, (show_crops, swing_lids, flash_fuses, spin_crystals).run_if(in_state(AppState::Game)));
     }
 }
 
@@ -287,7 +289,7 @@ pub struct PropAssets {
     crop: Handle<Mesh>,
     wheat: [Handle<StandardMaterial>; WHEAT_STAGES],
     wart: [Handle<StandardMaterial>; WHEAT_STAGES],
-    crystal: Handle<StandardMaterial>,
+    crystal: Handle<WorldAsset>,
     bedrock: Handle<StandardMaterial>,
     table: Handle<WorldAsset>,
     chest: Handle<WorldAsset>,
@@ -336,11 +338,6 @@ fn setup(
             ..default()
         })
     });
-    let crystal = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.5, 0.85),
-        emissive: LinearRgba::rgb(8.0, 2.0, 5.0),
-        ..default()
-    });
     let glow = materials.add(StandardMaterial {
         base_color: Color::srgb(1.0, 0.6, 0.2),
         emissive: LinearRgba::rgb(12.0, 5.0, 1.0),
@@ -359,13 +356,25 @@ fn setup(
         crop: meshes.add(crop_mesh()),
         wheat,
         wart,
-        crystal,
+        crystal: server.load(GltfAssetLabel::Scene(0).from_asset("models/items/end_crystal.glb")),
         bedrock,
         table: model("workbench"),
         chest: model("chest"),
         lid: (graphs.add(lid), [nodes[0], nodes[1]]),
         bedroll: model("bedroll"),
     });
+}
+
+/// An end crystal's model, turning and bobbing over its base.
+#[derive(Component)]
+struct CrystalSpin;
+
+fn spin_crystals(time: Res<Time>, mut crystals: Query<&mut Transform, With<CrystalSpin>>) {
+    let t = time.elapsed_secs();
+    for mut transform in &mut crystals {
+        transform.rotation = Quat::from_rotation_y(t * 0.8) * Quat::from_rotation_x(0.3);
+        transform.translation.y = CRYSTAL_HEIGHT + 0.08 * (t * 1.6).sin();
+    }
 }
 
 /// A prop as the world's owner keeps it; its looks and collider come from [`dress`].
@@ -484,7 +493,11 @@ fn dress(add: On<Add<Prop>>, mut commands: Commands, props: Query<(&Prop, Option
             entity.insert(Collider::compound(vec![(Vec3::Y * 0.8, Quat::IDENTITY, Collider::cuboid(0.9, 1.6, 0.9))]));
             entity.with_children(|p| {
                 p.spawn(cube(&assets.bedrock, Vec3::new(0.9, 0.5, 0.9), Vec3::Y * 0.25));
-                p.spawn((cube(&assets.crystal, Vec3::splat(0.6), Vec3::Y * 1.1), NotShadowCaster));
+                p.spawn((
+                    WorldAssetRoot(assets.crystal.clone()),
+                    Transform::from_translation(Vec3::Y * CRYSTAL_HEIGHT),
+                    CrystalSpin,
+                ));
             });
         }
     }

@@ -3,8 +3,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *
 
 r = Rig("wither_skeleton", height=2.4)
-bone = mat("ws_bone", 0x55555c, rough=0.6)
-bone_l = mat("ws_bone_l", 0x84848c, rough=0.6)
+bone = mat("ws_bone", 0x1e1e22, rough=0.6)
+bone_l = mat("ws_bone_l", 0x2e2e34, rough=0.6)
 void = mat("ws_void", 0x050507)
 blade = mat("ws_blade", 0x3c3c46, rough=0.5, metal=0.4)
 grip = mat("ws_grip", 0x4a3524)

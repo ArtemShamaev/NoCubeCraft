@@ -27,7 +27,7 @@ use crate::{
     sky::TimeOfDay,
     sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
-    terrain::{Biome, CELL, LAVA_Y, Material, SEA_LEVEL, Terrain, is_nether},
+    terrain::{Biome, CELL, DEEP_DARK_Y, LAVA_Y, Material, SEA_LEVEL, Terrain, is_nether},
     villagers::Villager,
 };
 
@@ -507,11 +507,11 @@ impl MobKind {
                 tint: None,
             },
             MobKind::Warden => &Species {
-                health: 500.0,
+                health: 250.0,
                 radius: 0.6,
                 height: 2.9,
                 walk: 1.0,
-                run: 3.0,
+                run: 5.2,
                 damage: 12.0,
                 drops: &[],
                 model: "",
@@ -766,7 +766,7 @@ struct Animated {
 
 /// The parent of a shape-built creature's parts.
 #[derive(Component)]
-struct Shaped(Entity);
+pub(crate) struct Shaped(Entity);
 
 /// A creature that thinks: only where the world is owned. Its looks come from [`dress_mob`].
 fn spawn_mob(commands: &mut Commands, mob: Mob, at: Vec3, yaw: f32) {
@@ -943,7 +943,7 @@ fn build(commands: &mut Commands, mob: Entity, kind: MobKind, s: &Shapes) {
 
 /// Shape-built creatures can't play clips: ghasts bob, creepers swell before they blow, and
 /// the dead topple over.
-fn swell(time: Res<Time>, mobs: Query<(Entity, &Mob, &Shaped)>, mut parts: Query<&mut Transform>) {
+pub(crate) fn swell(time: Res<Time>, mobs: Query<(Entity, &Mob, &Shaped)>, mut parts: Query<&mut Transform>) {
     for (entity, mob, shaped) in &mobs {
         let Ok(mut t) = parts.get_mut(shaped.0) else { continue };
         let phase = time.elapsed_secs() * 1.7 + (entity.index_u32() % 13) as f32;
@@ -979,6 +979,10 @@ fn spawn_mobs(
     let nether = is_nether(center);
     // Deep in caves it's always night.
     let cave = !nether && center.y < terrain.surface_height(center.x, center.z) - CAVE_DEPTH;
+    // Nothing wanders the deep dark but the Warden.
+    if cave && center.y < DEEP_DARK_Y {
+        return;
+    }
     let night = time_of_day.is_night() || nether || cave;
     let (timer, period, max) = if night {
         (&mut *monster_timer, MONSTER_SPAWN_SECS, MAX_MONSTERS)
@@ -986,7 +990,7 @@ fn spawn_mobs(
         (&mut *animal_timer, ANIMAL_SPAWN_SECS, MAX_ANIMALS)
     };
     *timer += dt;
-    if *timer < period || mobs.iter().filter(|m| !m.tame && m.kind.monster() == night).count() >= max {
+    if *timer < period || mobs.iter().filter(|m| !m.tame && m.kind.monster() == night && m.kind != MobKind::Warden).count() >= max {
         return;
     }
     *timer = 0.0;
@@ -1099,7 +1103,7 @@ fn think(
     let townsfolk: Vec<(Vec3, Prey)> = villagers.iter().map(|(e, t, _)| (t.translation, Prey::Villager(e))).collect();
     let everyone: Vec<Vec3> = guests.iter().map(|(t, _)| t.translation).chain([target]).collect();
     let enemies: Vec<(Entity, Vec3)> =
-        mobs.iter().filter(|(_, m, ..)| m.alive() && m.hostile()).map(|(e, _, _, t)| (e, t.translation)).collect();
+        mobs.iter().filter(|(_, m, ..)| m.alive() && m.hostile() && m.kind != MobKind::Warden).map(|(e, _, _, t)| (e, t.translation)).collect();
     let angry: Vec<Vec3> = mobs
         .iter()
         .filter(|(_, m, ..)| m.kind == MobKind::Pigman && m.angry > 0.0)
@@ -1137,6 +1141,10 @@ fn think(
             body.wish = Vec3::ZERO;
             body.jump = false;
             body.descend = false;
+            continue;
+        }
+        // The Warden thinks for itself (see `warden`).
+        if mob.kind == MobKind::Warden {
             continue;
         }
         let species = mob.kind.species();

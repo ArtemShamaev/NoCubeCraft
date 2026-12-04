@@ -152,7 +152,7 @@ fn run(In(line): In<String>, mut world: World) {
 
 const HELP: &str = "help · gamemode creative|survival · give <предмет> [кол-во] · items
 time set day|night|noon|midnight|0..1 · tp <x> <y> <z> · tp spawn
-heal · feed · kill · clear · seed · summon <моб> · locate [village]";
+heal · feed · kill · clear · seed · summon <моб> · locate [village|ancient_city]";
 
 fn execute(line: &str, w: &mut World) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
@@ -254,6 +254,13 @@ fn execute(line: &str, w: &mut World) -> String {
             match nearest {
                 Some(p) => format!("Деревня: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y + 1.0, p.z, p.distance(at)),
                 None => "Поблизости деревень нет".into(),
+            }
+        }
+        ["locate" | "найти", "ancient_city" | "город"] => {
+            let at = w.player.1.translation;
+            match w.terrain.nearest_city(at) {
+                Some(p) => format!("Древний город: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y + 1.0, p.z, p.distance(at)),
+                None => "Поблизости древних городов нет".into(),
             }
         }
         ["locate" | "найти"] => {

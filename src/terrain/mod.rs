@@ -1,4 +1,6 @@
+mod ancient_city;
 mod blocks;
+mod deep;
 mod generator;
 mod material;
 mod mesher;
@@ -29,6 +31,8 @@ pub use material::albedo;
 pub use nether::{LAVA_Y, NETHER_BOTTOM, is_nether, linked};
 pub use store::EditsSnapshot;
 use store::{ChunkBlocks, ChunkKey, MeshJob, VoxelStore, block_in, chunk_of};
+pub use ancient_city::City;
+pub use deep::DEEP_DARK_Y;
 pub use village::{Building, Kind as BuildingKind, Village};
 pub use water::SEA_LEVEL;
 
@@ -135,6 +139,8 @@ pub struct Terrain {
     water: HashMap<(IVec2, bool), Option<Entity>>,
     /// Local edits not yet passed on to other players.
     journal: Vec<(IVec3, Block)>,
+    /// Middles of recent edits; only the world's owner empties it.
+    noise: Vec<Vec3>,
 }
 
 #[derive(Default)]
@@ -177,6 +183,7 @@ impl Terrain {
             bounds: HashMap::new(),
             water: HashMap::new(),
             journal: Vec::new(),
+            noise: Vec::new(),
         }
     }
 
@@ -211,6 +218,55 @@ impl Terrain {
     /// Villages that may reach into the area between `lo` and `hi`.
     pub fn villages_near(&self, lo: Vec2, hi: Vec2) -> Vec<std::sync::Arc<Village>> {
         self.store.generator().villages_near(lo, hi)
+    }
+
+    /// Ancient cities whose cavern may reach into the area between `lo` and `hi`.
+    pub fn cities_near(&self, lo: Vec2, hi: Vec2) -> Vec<std::sync::Arc<City>> {
+        self.store.generator().cities_near(lo, hi)
+    }
+
+    /// The middle of the floor of the nearest ancient city.
+    pub fn nearest_city(&self, p: Vec3) -> Option<Vec3> {
+        self.store.generator().nearest_city(p)
+    }
+
+    /// Cells within `radius` of `center` made of one of `wanted`, among the chunks loaded or edited.
+    pub fn find_cells(&self, center: Vec3, radius: f32, wanted: &[Material]) -> Vec<IVec3> {
+        let lo = ((center - radius) / CELL).floor().as_ivec3();
+        let hi = ((center + radius) / CELL).floor().as_ivec3();
+        let mut found = Vec::new();
+        let (clo, chi) = (chunk_of(lo), chunk_of(hi));
+        for cz in clo.z..=chi.z {
+            for cy in clo.y..=chi.y {
+                for cx in clo.x..=chi.x {
+                    let chunk = IVec3::new(cx, cy, cz);
+                    let Some(blocks) = self.store.edited(chunk).or_else(|| self.loaded.get(&chunk)) else { continue };
+                    let base = chunk * blocks::CHUNK_CELLS;
+                    let a = (lo - base).max(IVec3::ZERO);
+                    let b = (hi - base).min(IVec3::splat(blocks::CHUNK_CELLS - 1));
+                    for z in a.z..=b.z {
+                        for y in a.y..=b.y {
+                            for x in a.x..=b.x {
+                                let i = (x + blocks::CHUNK_CELLS * (y + blocks::CHUNK_CELLS * z)) as usize;
+                                if !wanted.contains(&blocks[i].material) {
+                                    continue;
+                                }
+                                let cell = base + IVec3::new(x, y, z);
+                                if ((cell.as_vec3() + 0.5) * CELL).distance(center) <= radius {
+                                    found.push(cell);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Where blocks were changed since the last call, one point per change, for the sculk to hear.
+    pub fn take_noise(&mut self) -> Vec<Vec3> {
+        std::mem::take(&mut self.noise)
     }
 
     /// The closest ruin to a point: what it is and the middle of its floor.
@@ -268,6 +324,11 @@ impl Terrain {
 
     /// Changes that came over the network: applied, but not passed on again.
     pub fn apply(&mut self, changes: impl IntoIterator<Item = (IVec3, Block)>) {
+        let changes: Vec<_> = changes.into_iter().collect();
+        if self.noise.len() < 64 && !changes.is_empty() {
+            let sum: Vec3 = changes.iter().map(|(c, _)| c.as_vec3()).sum();
+            self.noise.push((sum / changes.len() as f32 + 0.5) * CELL);
+        }
         let loaded = &self.loaded;
         let dirty = self.store.set_blocks(changes, |chunk| loaded.get(&chunk).cloned());
         for chunk in dirty {

@@ -15,6 +15,7 @@ use crate::{
     mobs::Mob,
     net::AvatarOf,
     player::{self, Player, PlayerCamera},
+    sculk::Vibration,
     sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
     terrain::Terrain,
@@ -204,10 +205,11 @@ fn fly(
     mut mobs: Query<(&mut Mob, &mut Body, &Transform), (Without<Player>, Without<Arrow>)>,
     player: Single<(&Transform, Option<&mut Body>), (With<Player>, Without<Mob>, Without<Arrow>)>,
     guests: Query<(&Transform, &AvatarOf), (Without<Player>, Without<Mob>, Without<Arrow>)>,
-    (mut sounds, mut hurts, mut explode): (
+    (mut sounds, mut hurts, mut explode, mut vibrations): (
         MessageWriter<PlaySound>,
         MessageWriter<ToClients<Hurt>>,
         MessageWriter<Explode>,
+        MessageWriter<Vibration>,
     ),
 ) {
     let dt = time.delta_secs();
@@ -299,6 +301,7 @@ fn fly(
         } else if wall.is_finite() {
             transform.translation = from + *dir * (wall - 0.05);
             arrow.stuck = Some(0.0);
+            vibrations.write(Vibration { at: transform.translation, by: None });
             sounds.write(PlaySound::at(Sfx::Place, transform.translation));
         } else {
             transform.translation += step;

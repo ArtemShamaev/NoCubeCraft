@@ -5,6 +5,7 @@
 //! `NOCUBECRAFT_OPEN=<world> NOCUBECRAFT_SEED=<seed> NOCUBECRAFT_AT="x y z yaw pitch"
 //!  NOCUBECRAFT_TIME=0.25 NOCUBECRAFT_SHOT=shot.png cargo run`
 //!
+//! `NOCUBECRAFT_LAND=<metres>` puts the player that high over the ground at x and z.
 //! `NOCUBECRAFT_PORTAL=1` also builds a lit portal around the player, to go through it, and
 //! `NOCUBECRAFT_SUMMON="ghast creeper"` puts creatures in a row in front of them.
 //! `NOCUBECRAFT_GLIDE=1` puts elytra and a booster on the player and sets them gliding along the
@@ -29,12 +30,23 @@ use crate::{
     worlds,
 };
 
+/// The window's own app id, so the window manager can keep these windows off the main
+/// screen, e.g. in Hyprland:
+/// `hl.window_rule({ match = { class = "^nocubecraft-shot$" }, workspace = "9 silent" })`.
+const SHOT_APP_ID: &str = "nocubecraft-shot";
+
 pub struct DevtoolsPlugin;
 
 impl Plugin for DevtoolsPlugin {
     fn build(&self, app: &mut App) {
         if std::env::var_os("NOCUBECRAFT_OPEN").is_none() {
             return;
+        }
+        // Set before the window opens, so the window manager sees it from the start.
+        let mut windows = app.world_mut().query::<&mut Window>();
+        for mut window in windows.iter_mut(app.world_mut()) {
+            window.name = Some(SHOT_APP_ID.into());
+            window.title = "NoCubeCraft — снимок".into();
         }
         app.add_systems(OnEnter(MenuPage::Main), open)
             .add_systems(Update, (place, shoot).chain().run_if(in_state(AppState::Game)));
@@ -64,7 +76,6 @@ fn place(
     time_of_day: Option<ResMut<TimeOfDay>>,
     mut terrain: ResMut<Terrain>,
     mut lights: MessageWriter<Light>,
-    mut summons: MessageWriter<Summon>,
     mut commands: Commands,
     inventory: Option<ResMut<Inventory>>,
     mut done: Local<bool>,
@@ -79,6 +90,10 @@ fn place(
         let n: Vec<f32> = at.split_whitespace().filter_map(|v| v.parse().ok()).collect();
         if n.len() >= 3 {
             transform.translation = Vec3::new(n[0], n[1], n[2]);
+            // `NOCUBECRAFT_LAND=2` stands that high over the ground instead of at `y`.
+            if let Some(dy) = var("NOCUBECRAFT_LAND").and_then(|v| v.parse::<f32>().ok()) {
+                transform.translation.y = terrain.surface_height(n[0], n[2]) + dy;
+            }
         }
         if n.len() >= 5 {
             player.yaw = n[3].to_radians();
@@ -87,13 +102,6 @@ fn place(
     }
     if let (Some(t), Some(mut time_of_day)) = (var("NOCUBECRAFT_TIME").and_then(|t| t.parse().ok()), time_of_day) {
         time_of_day.0 = t;
-    }
-    let names = var("NOCUBECRAFT_SUMMON").unwrap_or_default();
-    let ahead = Quat::from_rotation_y(player.yaw) * Vec3::NEG_Z;
-    let side = ahead.cross(Vec3::Y);
-    for (i, kind) in names.split_whitespace().filter_map(MobKind::named).enumerate() {
-        let at = transform.translation + ahead * 4.0 + side * (i as f32 * 1.6 - 1.6);
-        summons.write(Summon { kind, at, yaw: player.yaw + std::f32::consts::PI });
     }
     let view = crate::flight::view_dir(player.yaw, player.pitch);
     if var("NOCUBECRAFT_GLIDE").is_some()
@@ -129,12 +137,25 @@ fn place(
     }
 }
 
+/// Puts the creatures in a row in front of the player.
+fn summon(summons: &mut MessageWriter<Summon>, player: &Player, at: Vec3) {
+    let names = var("NOCUBECRAFT_SUMMON").unwrap_or_default();
+    let ahead = Quat::from_rotation_y(player.yaw) * Vec3::NEG_Z;
+    let side = ahead.cross(Vec3::Y);
+    for (i, kind) in names.split_whitespace().filter_map(MobKind::named).enumerate() {
+        let at = at + ahead * 4.0 + side * (i as f32 * 1.6 - 1.6);
+        summons.write(Summon { kind, at, yaw: player.yaw + std::f32::consts::PI });
+    }
+}
+
 /// Once no chunk has been building for a few seconds, takes the picture and quits.
 fn shoot(
     mut commands: Commands,
     time: Res<Time<Real>>,
     terrain: Res<Terrain>,
-    player: Query<(), (With<Player>, With<Body>)>,
+    player: Query<(&Player, &Transform), With<Body>>,
+    mut summons: MessageWriter<Summon>,
+    mut summoned: Local<bool>,
     mut quiet: Local<f32>,
     mut shot: Local<Option<f32>>,
     mut exit: MessageWriter<AppExit>,
@@ -149,6 +170,14 @@ fn shoot(
     let (_, building, _) = terrain.chunk_counts();
     *quiet = if building == 0 && !player.is_empty() { *quiet + time.delta_secs() } else { 0.0 };
     if *quiet < 4.0 {
+        return;
+    }
+    // Creatures only come once the ground under them exists, and get a few seconds to settle.
+    if let Ok((player, transform)) = player.single()
+        && !std::mem::replace(&mut *summoned, true)
+    {
+        summon(&mut summons, player, transform.translation);
+        *quiet = 0.0;
         return;
     }
     let path = var("NOCUBECRAFT_SHOT").unwrap_or_else(|| "shot.png".into());

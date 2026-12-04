@@ -1,4 +1,6 @@
 mod blocks;
+mod decor;
+mod fortress;
 mod generator;
 mod material;
 mod mesher;
@@ -22,11 +24,12 @@ use bevy::{
 };
 
 pub use blocks::{Block, CELL, Material, Shape};
+pub use fortress::Fortress;
 use generator::TREE_HEIGHT;
 pub use generator::{BEDROCK_Y, Biome, TREE_REACH};
 pub use material::TerrainMaterial;
 pub use material::albedo;
-pub use nether::{LAVA_Y, NETHER_BOTTOM, is_nether, linked};
+pub use nether::{LAVA_Y, NETHER_BOTTOM, NetherBiome, is_nether, linked};
 pub use store::EditsSnapshot;
 use store::{ChunkBlocks, ChunkKey, MeshJob, VoxelStore, block_in, chunk_of};
 pub use village::{Building, Kind as BuildingKind, Village};
@@ -206,6 +209,16 @@ impl Terrain {
     /// Somewhere to stand in the Nether near a point, if there is one.
     pub fn nether_landing(&self, near: Vec2) -> Option<Vec3> {
         self.store.generator().nether.landing(near)
+    }
+
+    /// The Nether biome of a column.
+    pub fn nether_biome(&self, x: f32, z: f32) -> NetherBiome {
+        self.store.generator().nether.biome(x, z)
+    }
+
+    /// Nether fortresses that may reach into the area between `lo` and `hi`.
+    pub fn fortresses_near(&self, lo: Vec2, hi: Vec2) -> Vec<std::sync::Arc<Fortress>> {
+        self.store.generator().nether.fortresses_near(lo, hi)
     }
 
     /// Villages that may reach into the area between `lo` and `hi`.

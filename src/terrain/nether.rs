@@ -1,11 +1,18 @@
 //! The Nether: a sealed cavern world of netherrack over a sea of lava, reached through obsidian
 //! portals. It lies high above the overworld, and every metre there is eight metres here.
 
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
 use bevy::math::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 
 use super::{
     blocks::{Block, Material},
+    decor::Feature,
+    fortress::Fortress,
     generator::{corner_shape, hash2},
 };
 
@@ -28,10 +35,39 @@ pub fn is_nether(p: Vec3) -> bool {
     p.y > NETHER_BOTTOM - 100.0
 }
 
+/// The Nether's regions, each with its own floor, growths, haze and creatures.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum NetherBiome {
+    Wastes,
+    SoulSandValley,
+    CrimsonForest,
+    WarpedForest,
+    BasaltDeltas,
+}
+
+/// Where each biome sits in the plane of the two climate noises, and how far it reaches.
+const BIOME_CENTERS: [(NetherBiome, [f64; 2], f64); 5] = [
+    (NetherBiome::Wastes, [0.0, 0.0], 1.35),
+    (NetherBiome::CrimsonForest, [0.55, 0.5], 1.0),
+    (NetherBiome::WarpedForest, [0.55, -0.5], 1.0),
+    (NetherBiome::SoulSandValley, [-0.55, 0.5], 1.0),
+    (NetherBiome::BasaltDeltas, [-0.55, -0.5], 1.0),
+];
+/// Metres per wavelength of the climate noises: biomes are a couple of hundred metres across.
+const BIOME_SCALE: f64 = 150.0;
+/// Growths and fortresses are left out of regions made of cells coarser than this: they lie
+/// beyond the haze.
+const DECOR_MAX_CELL: f32 = 1.0;
+
 pub struct Nether {
     caves: Fbm<Perlin>,
     patches: Perlin,
-    glow: Perlin,
+    blotches: Perlin,
+    quartz: Perlin,
+    climate: [Perlin; 2],
+    edge: Perlin,
+    pub(super) fortresses: Mutex<HashMap<IVec2, Option<Arc<Fortress>>>>,
+    pub(super) decor: Mutex<HashMap<IVec2, Arc<Vec<Feature>>>>,
 }
 
 impl Nether {
@@ -39,8 +75,25 @@ impl Nether {
         Self {
             caves: Fbm::new(seed.wrapping_add(30)).set_octaves(4),
             patches: Perlin::new(seed.wrapping_add(31)),
-            glow: Perlin::new(seed.wrapping_add(32)),
+            blotches: Perlin::new(seed.wrapping_add(32)),
+            quartz: Perlin::new(seed.wrapping_add(33)),
+            climate: [Perlin::new(seed.wrapping_add(34)), Perlin::new(seed.wrapping_add(35))],
+            edge: Perlin::new(seed.wrapping_add(36)),
+            fortresses: Mutex::default(),
+            decor: Mutex::default(),
         }
+    }
+
+    /// The biome of a column: the closest of five points in the plane of two slow noises, with
+    /// ragged borders.
+    pub fn biome(&self, x: f32, z: f32) -> NetherBiome {
+        let (x, z) = (x as f64, z as f64);
+        let at = [x / BIOME_SCALE, z / BIOME_SCALE];
+        let ragged = [x / 11.0, z / 11.0];
+        let u = self.climate[0].get(at) * 1.7 + self.edge.get(ragged) * 0.1;
+        let v = self.climate[1].get(at) * 1.7 + self.edge.get([ragged[1] + 40.0, ragged[0]]) * 0.1;
+        let far = |c: &(NetherBiome, [f64; 2], f64)| ((u - c.1[0]).powi(2) + (v - c.1[1]).powi(2)).sqrt() / c.2;
+        BIOME_CENTERS.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map_or(NetherBiome::Wastes, |c| c.0)
     }
 
     /// Positive inside rock: open caverns in the middle, solid towards the floor and the roof.
@@ -80,6 +133,32 @@ impl Nether {
         None
     }
 
+    /// What a cell of the rock is made of, by biome and by how it faces the open.
+    fn rock(&self, biome: NetherBiome, c: Vec3, up: f32, lattice: &Lattice, soul: f32, blotch: f32) -> Material {
+        let floor = lattice.at(c + Vec3::Y * 0.6) <= 0.0;
+        let roof = lattice.at(c - Vec3::Y * 0.6) <= 0.0;
+        let shallow = floor || lattice.at(c + Vec3::Y * 1.1) <= 0.0;
+        let rock = Material::Netherrack;
+        let material = match biome {
+            NetherBiome::Wastes if floor && soul > 0.3 && up < 60.0 => Material::SoulSand,
+            NetherBiome::Wastes if floor && (28.0..36.0).contains(&up) && soul < -0.45 => Material::Gravel,
+            NetherBiome::SoulSandValley if shallow && blotch > 0.45 => Material::Blackstone,
+            NetherBiome::SoulSandValley if floor && soul < -0.4 => Material::Gravel,
+            NetherBiome::SoulSandValley if shallow => Material::SoulSand,
+            NetherBiome::CrimsonForest if floor => Material::CrimsonNylium,
+            NetherBiome::WarpedForest if floor => Material::WarpedNylium,
+            NetherBiome::BasaltDeltas if floor && blotch < -0.5 => Material::Magma,
+            NetherBiome::BasaltDeltas if shallow && blotch > 0.15 => Material::Basalt,
+            NetherBiome::BasaltDeltas if shallow || (roof && blotch > 0.3) => Material::Blackstone,
+            _ => rock,
+        };
+        // Quartz shows in veins where the rock meets the open.
+        if material == rock && lattice.at(c) < 0.35 && self.quartz.get((c / 1.7).as_dvec3().to_array()) > 0.62 {
+            return Material::QuartzOre;
+        }
+        material
+    }
+
     /// Blocks for an n³ cube of cells starting at `min`, like `Generator::sample`.
     pub fn sample(&self, min: Vec3, cell: f32, n: usize) -> Vec<Block> {
         let lattice = Lattice::new(self, min, cell, n);
@@ -90,6 +169,8 @@ impl Nether {
                 // Ragged bedrock, a metre or two thick.
                 let rough = (hash2((column * 4.0).floor().as_ivec2()) % 1000) as f32 / 1000.0;
                 let soul = self.patches.get([column.x as f64 / 18.0, column.y as f64 / 18.0]) as f32;
+                let blotch = self.blotches.get([column.x as f64 / 9.0, column.y as f64 / 9.0]) as f32;
+                let biome = self.biome(column.x, column.y);
                 for y in 0..n {
                     let y0 = min.y + y as f32 * cell;
                     let c = Vec3::new(column.x, y0 + cell * 0.5, column.y);
@@ -106,17 +187,7 @@ impl Nether {
                         continue;
                     }
                     let open_above = lattice.at(c + Vec3::Y * cell) <= 0.0;
-                    let floor = lattice.at(c + Vec3::Y * 0.6) <= 0.0;
-                    let roof = lattice.at(c - Vec3::Y * 0.6) <= 0.0;
-                    let material = if floor && soul > 0.3 && up < 60.0 {
-                        Material::SoulSand
-                    } else if floor && (28.0..36.0).contains(&up) && soul < -0.45 {
-                        Material::Gravel
-                    } else if roof && up > 55.0 && self.glow.get((c / 2.5).as_dvec3().to_array()) > 0.62 {
-                        Material::Glowstone
-                    } else {
-                        Material::Netherrack
-                    };
+                    let material = self.rock(biome, c, up, &lattice, soul, blotch);
                     let shape = if open_above {
                         // Floors follow the rock's surface with ramps and corners, as on the overworld.
                         let corners = [(1.0, 1.0), (0.0, 1.0), (0.0, 0.0), (1.0, 0.0)].map(|(dx, dz)| {
@@ -133,6 +204,10 @@ impl Nether {
                     out[i] = Block::new(material, shape);
                 }
             }
+        }
+        if cell <= DECOR_MAX_CELL {
+            self.grow(&mut out, min, cell, n);
+            self.build_fortresses(&mut out, min, cell, n);
         }
         out
     }
@@ -207,6 +282,23 @@ mod tests {
             .flat_map(|x| (-6..6).map(move |z| Vec3::new(x as f32 * 64.0, NETHER_BOTTOM + 64.0, z as f32 * 64.0)))
             .any(|m| nether.sample(m, 1.0, 64).iter().any(|b| b.material == Material::Glowstone));
         assert!(glow, "no glowstone anywhere");
+    }
+
+    #[test]
+    fn every_biome_appears_and_the_choice_is_stable() {
+        let nether = Nether::new(1337);
+        let mut counts: HashMap<NetherBiome, u32> = HashMap::new();
+        for x in -60..60 {
+            for z in -60..60 {
+                let (x, z) = (x as f32 * 25.0, z as f32 * 25.0);
+                let biome = nether.biome(x, z);
+                assert_eq!(biome, Nether::new(1337).biome(x, z));
+                *counts.entry(biome).or_default() += 1;
+            }
+        }
+        for (biome, ..) in BIOME_CENTERS {
+            assert!(counts.get(&biome).copied().unwrap_or(0) > 400, "{biome:?} is too rare: {counts:?}");
+        }
     }
 
     #[test]

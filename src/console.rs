@@ -152,7 +152,7 @@ fn run(In(line): In<String>, mut world: World) {
 
 const HELP: &str = "help · gamemode creative|survival · give <предмет> [кол-во] · items
 time set day|night|noon|midnight|0..1 · tp <x> <y> <z> · tp spawn
-heal · feed · kill · clear · seed · summon <моб> · locate [village]";
+heal · feed · kill · clear · seed · summon <моб> · locate [village|fortress]";
 
 fn execute(line: &str, w: &mut World) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
@@ -254,6 +254,22 @@ fn execute(line: &str, w: &mut World) -> String {
             match nearest {
                 Some(p) => format!("Деревня: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y + 1.0, p.z, p.distance(at)),
                 None => "Поблизости деревень нет".into(),
+            }
+        }
+        ["locate" | "найти", "fortress" | "крепость"] => {
+            let at = w.player.1.translation;
+            let reach = Vec2::splat(1500.0);
+            let nearest = w
+                .terrain
+                .fortresses_near(at.xz() - reach, at.xz() + reach)
+                .into_iter()
+                .map(|f| f.center)
+                .min_by(|a, b| a.xz().distance(at.xz()).total_cmp(&b.xz().distance(at.xz())));
+            match nearest {
+                Some(p) => {
+                    format!("Крепость: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y + 1.0, p.z, p.xz().distance(at.xz()))
+                }
+                None => "Поблизости крепостей нет".into(),
             }
         }
         ["locate" | "найти"] => {

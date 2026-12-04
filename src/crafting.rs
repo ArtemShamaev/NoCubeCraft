@@ -46,7 +46,7 @@ const STONE_TOOLS: [Recipe; 4] = tools!(Cobblestone, StonePickaxe, StoneAxe, Sto
 const IRON_TOOLS: [Recipe; 4] = tools!(IronIngot, IronPickaxe, IronAxe, IronShovel, IronSword);
 const DIAMOND_TOOLS: [Recipe; 4] = tools!(Diamond, DiamondPickaxe, DiamondAxe, DiamondShovel, DiamondSword);
 
-const BASICS: [Recipe; 21] = [
+const BASICS: [Recipe; 22] = [
     shapeless(Planks, 4, &[Wood]),
     shaped(Stick, 4, &["P", "P"], &[P]),
     shaped(CraftingTable, 1, &["PP", "PP"], &[P]),
@@ -68,6 +68,7 @@ const BASICS: [Recipe; 21] = [
     shapeless(FlintAndSteel, 1, &[IronIngot, Flint]),
     shaped(Tnt, 1, &["GSG", "SGS", "GSG"], &[('G', Gunpowder), ('S', Sand)]),
     shaped(Cobblestone, 1, &["S"], &[('S', Stone)]),
+    shapeless(BlazePowder, 2, &[BlazeRod]),
 ];
 
 /// Every crafting recipe, in recipe-book order.

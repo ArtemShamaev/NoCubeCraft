@@ -27,7 +27,7 @@ use crate::{
     sky::TimeOfDay,
     sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
-    terrain::{Biome, CELL, LAVA_Y, Material, SEA_LEVEL, Terrain, is_nether},
+    terrain::{Biome, CELL, LAVA_Y, Material, NetherBiome, SEA_LEVEL, Terrain, is_nether},
     villagers::Villager,
 };
 
@@ -65,6 +65,12 @@ const CREEPER_BLAST: f32 = 2.5;
 const FIREBALL_SPEED: f32 = 14.0;
 const GHAST_SHOT_SECS: f32 = 3.5;
 const GHAST_ALTITUDE: (f32, f32) = (5.0, 14.0);
+/// Blazes hover low, and fire bursts of this many small fireballs, this far apart.
+const BLAZE_ALTITUDE: (f32, f32) = (2.0, 5.0);
+const BLAZE_BURST: u32 = 3;
+const BLAZE_BURST_GAP: f32 = 0.3;
+const BLAZE_SHOT_SECS: f32 = 3.5;
+const BLAZE_BALL_SPEED: f32 = 16.0;
 /// Angry pigmen tell others this close, and stay angry this long.
 const PIGMAN_ALERT: f32 = 16.0;
 const ANGER_SECS: f32 = 40.0;
@@ -438,7 +444,7 @@ impl MobKind {
                 clips: [0; 6],
                 scale: 1.0,
                 neutral: false,
-                flying: false,
+                flying: true,
                 fireproof: true,
                 tint: None,
             },
@@ -556,6 +562,8 @@ pub struct Mob {
     pub angry: f32,
     /// Seconds a creeper has been hissing.
     pub fuse: Option<f32>,
+    /// Seconds into a blaze's burst of fireballs.
+    burst: Option<f32>,
 }
 
 impl Mob {
@@ -574,6 +582,7 @@ impl Mob {
             dying: None,
             angry: 0.0,
             fuse: None,
+            burst: None,
         }
     }
 
@@ -780,6 +789,11 @@ fn spawn_mob(commands: &mut Commands, mob: Mob, at: Vec3, yaw: f32) {
         body,
         Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)),
     ));
+}
+
+/// Puts a fresh creature of a kind into the world (for fortress guards and the like).
+pub fn spawn(commands: &mut Commands, kind: MobKind, at: Vec3, yaw: f32) {
+    spawn_mob(commands, Mob::new(kind), at, yaw);
 }
 
 /// Model and collider for a creature, on the host and on every guest.
@@ -999,7 +1013,13 @@ fn spawn_mobs(
     let pick = |kinds: &[MobKind]| kinds.get((rand01(seed ^ 0x3c6e) * kinds.len() as f32) as usize).copied();
     use MobKind::*;
     let kind = match (night, terrain.biome(xz.x, xz.z)) {
-        _ if nether => pick(&[Pigman, Pigman, Pigman, Ghast]),
+        _ if nether => pick(match terrain.nether_biome(xz.x, xz.z) {
+            NetherBiome::Wastes => &[Pigman, Pigman, Ghast],
+            NetherBiome::CrimsonForest => &[Pigman, Pigman, Pigman],
+            NetherBiome::WarpedForest => &[],
+            NetherBiome::SoulSandValley => &[Skeleton, Skeleton, Ghast],
+            NetherBiome::BasaltDeltas => &[MagmaCube, MagmaCube, Ghast],
+        }),
         _ if cave => pick(&[Zombie, Skeleton, Spider, Creeper]),
         (false, Biome::Plains | Biome::Forest) => pick(&[Sheep, Cow, Pig, Chicken]),
         (false, Biome::Savanna) => pick(&[Cow, Sheep]),
@@ -1214,6 +1234,7 @@ fn think(
                             damage: species.damage * 0.7,
                             by_player: false,
                             fire: false,
+                            small: false,
                         });
                     }
                 }
@@ -1237,11 +1258,53 @@ fn think(
                             damage: species.damage,
                             by_player: false,
                             fire: true,
+                            small: false,
                         });
                         sounds.write(PlaySound::at(Sfx::Fireball, mouth));
                     }
                     if mob.timer <= 0.0 {
                         wander(&mut mob, seed);
+                    }
+                }
+                MobKind::Blaze => {
+                    let circle =
+                        Vec3::new(-toward.z, 0.0, toward.x) * if entity.index_u32() % 2 == 0 { 1.0 } else { -1.0 };
+                    wish = if distance < 6.0 {
+                        -toward * species.run
+                    } else if distance > 14.0 {
+                        toward * species.run
+                    } else {
+                        circle * species.walk
+                    };
+                    let mouth = here + Vec3::Y * species.height * 0.8;
+                    let line = chest - mouth;
+                    if mob.burst.is_none() && mob.timer <= 0.0 && terrain.raycast(mouth, line, line.length()).is_none()
+                    {
+                        mob.timer = BLAZE_SHOT_SECS;
+                        mob.burst = Some(0.0);
+                    }
+                    // Three small fireballs in a row.
+                    if let Some(t) = mob.burst {
+                        let (before, after) = ((t / BLAZE_BURST_GAP) as u32, ((t + dt) / BLAZE_BURST_GAP) as u32);
+                        if t == 0.0 || (after > before && after < BLAZE_BURST) {
+                            mob.since_attack = 0.0;
+                            let aim = line
+                                + Vec3::new(
+                                    rand01(seed ^ 0x61) - 0.5,
+                                    rand01(seed ^ 0x62) - 0.5,
+                                    rand01(seed ^ 0x63) - 0.5,
+                                );
+                            shots.write(Shoot {
+                                from: mouth,
+                                velocity: aim.normalize_or_zero() * BLAZE_BALL_SPEED,
+                                damage: species.damage,
+                                by_player: false,
+                                fire: true,
+                                small: true,
+                            });
+                            sounds.write(PlaySound::at(Sfx::Fireball, mouth));
+                        }
+                        mob.burst = (after < BLAZE_BURST).then_some(t + dt);
                     }
                 }
                 MobKind::Creeper => match mob.fuse {
@@ -1310,17 +1373,19 @@ fn think(
 
         if species.flying {
             // Keep a good height over the ground, and follow the player up or down.
-            let below = terrain
-                .raycast(here + Vec3::Y * 0.1, Vec3::NEG_Y, GHAST_ALTITUDE.1 + 6.0)
-                .map_or(f32::MAX, |h| h.distance);
+            let (low, high) = if mob.kind == MobKind::Blaze { BLAZE_ALTITUDE } else { GHAST_ALTITUDE };
+            let below = terrain.raycast(here + Vec3::Y * 0.1, Vec3::NEG_Y, high + 6.0).map_or(f32::MAX, |h| h.distance);
             let roof = terrain.raycast(here + Vec3::Y * species.height, Vec3::Y, 3.0).is_some();
-            let climb = alive && mob.hostile() && to_player.y > 4.0;
-            body.jump = !roof && (below < GHAST_ALTITUDE.0 || climb);
-            body.descend = !body.jump && (roof || below > GHAST_ALTITUDE.1);
+            let climb = alive && mob.hostile() && to_player.y > if low < 3.0 { 1.5 } else { 4.0 };
+            // Over the lava sea there is no ground to measure from.
+            let over_lava = is_nether(here) && here.y < LAVA_Y + 3.0;
+            body.jump = !roof && (below < low || climb || over_lava);
+            body.descend = !body.jump && (roof || (below > high && !over_lava));
         } else {
-            // Hop when walking into something.
+            // Hop when walking into something; magma cubes hop all the time.
             let blocked = wish.length() > 0.5 && body.velocity.with_y(0.0).length() < wish.length() * 0.3;
-            body.jump = blocked && body.ground_normal.is_some();
+            let bounce = mob.kind == MobKind::MagmaCube && wish.length() > 0.1;
+            body.jump = (blocked || bounce) && body.ground_normal.is_some();
         }
         body.wish = wish;
         // Monsters keep their eyes on the player, archers above all.

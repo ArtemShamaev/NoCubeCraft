@@ -34,3 +34,7 @@
 ## Шрифт
 
 - `fonts/DejaVuSans.ttf` — DejaVu Fonts, лицензия в `fonts/DejaVuSans-LICENSE.txt`.
+
+## Модели существ и предметов (сгенерированы)
+
+- `models/mobs/{creeper,ghast,zombie_pigman,blaze,magma_cube,wither_skeleton,enderman,ender_dragon,warden}.glb` и `models/items/{end_crystal,elytra,jet_booster}.glb` — собственные модели проекта, созданные скриптами Blender из `tools/models/` (сторонних ассетов нет, лицензия — как у проекта / CC0).

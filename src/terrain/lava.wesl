@@ -30,7 +30,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let crust = vec3(0.35, 0.06, 0.01);
     let hot = vec3(1.0, 0.55, 0.08);
     pbr_input.material.base_color = vec4(mix(crust, hot, heat), 1.0);
-    pbr_input.material.emissive = vec4(mix(vec3(1.2, 0.25, 0.02), vec3(5.0, 2.2, 0.3), heat), 1.0);
+    pbr_input.material.emissive = vec4(mix(vec3(0.8, 0.15, 0.01), vec3(2.2, 0.8, 0.1), heat), 0.0);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);

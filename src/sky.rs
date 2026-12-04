@@ -41,9 +41,9 @@ const WATER_FOG_END: f32 = 24.0;
 const CAVE_FOG: Srgba = Srgba::rgb(0.02, 0.02, 0.025);
 const CAVE_FOG_END: f32 = 45.0;
 /// The Nether: no sky at all, only red haze and a warm glow from the lava.
-const NETHER_FOG: Srgba = Srgba::rgb(0.34, 0.09, 0.05);
-const NETHER_AMBIENT: Srgba = Srgba::rgb(1.0, 0.66, 0.52);
-const NETHER_BRIGHTNESS: f32 = 1100.0;
+const NETHER_FOG: Srgba = Srgba::rgb(0.25, 0.11, 0.08);
+const NETHER_AMBIENT: Srgba = Srgba::rgb(1.0, 0.82, 0.72);
+const NETHER_BRIGHTNESS: f32 = 1500.0;
 /// The lava sea lights the caverns from below.
 const LAVA_GLOW: Srgba = Srgba::rgb(1.0, 0.45, 0.15);
 const LAVA_LUX: f32 = 2500.0;
@@ -237,8 +237,9 @@ fn advance(
             let lava = terrain.is_lava(camera.translation());
             fog.color = if lava { Srgba::rgb(0.9, 0.3, 0.02) } else { nether_fog }.into();
             fog.directional_light_color = Color::NONE;
-            let end = if lava { 2.0 } else { view.0.min(NETHER_VIEW) * 0.9 };
-            fog.falloff = FogFalloff::Linear { start: end * 0.3, end };
+            let far = view.0.min(NETHER_VIEW);
+            let (start, end) = if lava { (0.6, 2.0) } else { (far * 0.45, far * 0.95) };
+            fog.falloff = FogFalloff::Linear { start, end };
         }
         return;
     }
@@ -292,10 +293,10 @@ fn advance(
 fn nether_haze(biome: NetherBiome) -> (Srgba, Srgba) {
     match biome {
         NetherBiome::Wastes => (NETHER_FOG, NETHER_AMBIENT),
-        NetherBiome::CrimsonForest => (Srgba::rgb(0.46, 0.04, 0.07), Srgba::rgb(1.0, 0.5, 0.5)),
-        NetherBiome::WarpedForest => (Srgba::rgb(0.04, 0.27, 0.3), Srgba::rgb(0.55, 0.95, 0.95)),
-        NetherBiome::SoulSandValley => (Srgba::rgb(0.13, 0.2, 0.3), Srgba::rgb(0.6, 0.75, 1.0)),
-        NetherBiome::BasaltDeltas => (Srgba::rgb(0.27, 0.19, 0.3), Srgba::rgb(0.85, 0.7, 0.95)),
+        NetherBiome::CrimsonForest => (Srgba::rgb(0.30, 0.09, 0.10), Srgba::rgb(1.0, 0.7, 0.68)),
+        NetherBiome::WarpedForest => (Srgba::rgb(0.08, 0.20, 0.21), Srgba::rgb(0.7, 0.95, 0.95)),
+        NetherBiome::SoulSandValley => (Srgba::rgb(0.14, 0.18, 0.25), Srgba::rgb(0.68, 0.8, 1.0)),
+        NetherBiome::BasaltDeltas => (Srgba::rgb(0.2, 0.17, 0.22), Srgba::rgb(0.88, 0.8, 0.98)),
     }
 }
 

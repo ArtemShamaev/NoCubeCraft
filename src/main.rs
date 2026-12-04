@@ -6,6 +6,7 @@ mod avatars;
 mod beds;
 mod body;
 mod building;
+mod city;
 mod console;
 mod containers;
 mod crafting;
@@ -33,6 +34,7 @@ mod player;
 mod portals;
 mod props;
 mod save;
+mod sculk;
 mod settings;
 mod sky;
 mod sound;
@@ -42,6 +44,7 @@ mod trade;
 mod ui;
 mod villagers;
 mod villages;
+mod warden;
 mod worlds;
 
 use avian3d::prelude::*;
@@ -143,6 +146,9 @@ fn main() {
             portals::PortalsPlugin,
             explosions::ExplosionsPlugin,
             flight::FlightPlugin,
+            city::CityPlugin,
+            sculk::SculkPlugin,
+            warden::WardenPlugin,
         ));
     #[cfg(debug_assertions)]
     app.add_plugins(devtools::DevtoolsPlugin);

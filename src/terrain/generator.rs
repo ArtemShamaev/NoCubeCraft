@@ -5,7 +5,9 @@ use bevy::math::{IVec2, IVec3, Vec3};
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti};
 
 use super::{
+    ancient_city::Cities,
     blocks::{Block, Material, Shape},
+    deep,
     nether::{self, Nether},
     village::Villages,
     water::SEA_LEVEL,
@@ -61,6 +63,7 @@ pub struct Generator {
     humidity: Fbm<Perlin>,
     pub nether: Nether,
     pub(super) villages: Villages,
+    pub(super) cities: Cities,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -100,6 +103,7 @@ impl Generator {
             humidity: Fbm::new(seed.wrapping_add(12)).set_octaves(3).set_frequency(1.0 / 700.0),
             nether: Nether::new(seed),
             villages: Villages::default(),
+            cities: Cities::default(),
         }
     }
 
@@ -220,6 +224,16 @@ impl Generator {
                         if emerald && block.material == Material::Stone {
                             block.material = Material::EmeraldOre;
                         }
+                        if block.material == Material::Stone && deep::is_deepslate(center) {
+                            block.material = Material::Deepslate;
+                        }
+                    }
+                    if detail
+                        && block.material == Material::Deepslate
+                        && center.y < deep::DEEP_DARK_Y
+                        && let Some(material) = lattice.sculk(self, center, cell)
+                    {
+                        block.material = material;
                     }
                     out[x + n * (y + n * z)] = block;
                 }
@@ -229,6 +243,7 @@ impl Generator {
         self.plant_trees(&mut out, min, cell, n);
         self.build_structures(&mut out, min, cell, n);
         self.build_villages(&mut out, min, cell, n);
+        self.build_ancient_cities(&mut out, min, cell, n);
         out
     }
 
@@ -482,11 +497,24 @@ impl Lattice {
             c += v[4] * w;
         }
         let deep = ((depth - CAVERN_MIN_DEPTH) / 8.0).clamp(0.0, 1.0);
-        if deep > 0.0 && c > CAVERN_THRESHOLD + 0.2 * (1.0 - deep) {
+        let threshold = CAVERN_THRESHOLD + 0.2 * (1.0 - deep) - deep::CAVERN_DEEPENING * deep::deep_dark(p.y);
+        if deep > 0.0 && c > threshold {
             return true;
         }
         let fade = ((depth - top) / (CAVE_FULL_DEPTH - top)).clamp(0.0, 1.0);
         a.abs().max(b.abs()) < CAVE_RADIUS * fade.sqrt()
+    }
+
+    /// Sculk over rock in the deep dark that borders a cavern, in patches.
+    fn sculk(&mut self, generator: &Generator, p: Vec3, cell: f32) -> Option<Material> {
+        if !deep::in_sculk_patch(p) {
+            return None;
+        }
+        let open = |g: &mut Self, o: Vec3| p.y + o.y > BEDROCK_Y + 2.0 && g.cave(generator, p + o, 100.0, CAVE_MIN_DEPTH);
+        let above = open(self, Vec3::Y * cell);
+        let exposed = above
+            || [Vec3::NEG_Y, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().any(|d| open(self, *d * cell));
+        exposed.then(|| deep::sculk_at(p, above))
     }
 
     /// Ore comes in whole cubic metres.
@@ -626,6 +654,35 @@ mod tests {
             let one = g.sample(min + cell.as_vec3() * 0.25, 0.25, 1, true);
             assert_eq!(one[0], *expected, "cell {cell}");
         }
+    }
+
+    #[test]
+    fn deep_rock_is_deepslate_and_shallow_rock_is_not() {
+        let g = Generator::new(1337);
+        let share = |y: f32| {
+            let blocks = g.sample(Vec3::new(40.0, y, 40.0), 0.25, 48, true);
+            let rock: Vec<_> =
+                blocks.iter().filter(|b| matches!(b.material, Material::Stone | Material::Deepslate)).collect();
+            assert!(rock.len() > 1000, "no rock at {y}");
+            rock.iter().filter(|b| b.material == Material::Deepslate).count() as f32 / rock.len() as f32
+        };
+        assert_eq!(share(-4.0), 0.0);
+        assert!(share(-14.0) < 0.9);
+        assert!(share(-40.0) > 0.95);
+        // Below the blend nothing but ore, deepslate and sculk is left of the stone.
+        let deep = g.sample(Vec3::new(40.0, -30.0, 40.0), 0.25, 32, true);
+        assert!(deep.iter().all(|b| b.material != Material::Stone));
+    }
+
+    #[test]
+    fn the_deep_dark_has_sculk() {
+        let g = Generator::new(1337);
+        let mut sculk = 0;
+        for x in 0..6 {
+            let blocks = g.sample(Vec3::new(x as f32 * 16.0, -56.0, 0.0), 0.25, 64, true);
+            sculk += blocks.iter().filter(|b| b.material == Material::Sculk).count();
+        }
+        assert!(sculk > 50, "{sculk} sculk cells");
     }
 
     #[test]

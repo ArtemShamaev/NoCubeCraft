@@ -332,24 +332,24 @@ impl Village {
 pub struct Villages(Mutex<HashMap<IVec2, Option<Arc<Village>>>>);
 
 /// Small deterministic random numbers for laying a village out.
-struct Rng(u32);
+pub(super) struct Rng(pub(super) u32);
 
 impl Rng {
-    fn next(&mut self) -> u32 {
+    pub(super) fn next(&mut self) -> u32 {
         self.0 = hash2(IVec2::new(self.0 as i32, 0x5bd1_e995u32 as i32));
         self.0
     }
 
-    fn below(&mut self, n: u32) -> u32 {
+    pub(super) fn below(&mut self, n: u32) -> u32 {
         self.next() % n.max(1)
     }
 
-    fn chance(&mut self, per_mille: u32) -> bool {
+    pub(super) fn chance(&mut self, per_mille: u32) -> bool {
         self.below(1000) < per_mille
     }
 }
 
-fn overlaps(a: (IVec2, IVec2), b: (IVec2, IVec2)) -> bool {
+pub(super) fn overlaps(a: (IVec2, IVec2), b: (IVec2, IVec2)) -> bool {
     a.0.x < b.1.x && b.0.x < a.1.x && a.0.y < b.1.y && b.0.y < a.1.y
 }
 

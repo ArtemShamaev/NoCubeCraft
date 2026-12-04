@@ -165,7 +165,8 @@ fn spawn_booster(
     if crate::embedded::FILES.iter().any(|(path, _)| *path == BOOSTER_MODEL) {
         commands.spawn((
             WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(BOOSTER_MODEL))),
-            Transform::from_xyz(0.02, -0.1, 0.0),
+            // The model is true size (0.64 m); held, it is drawn smaller like the other tools.
+            Transform::from_xyz(0.02, -0.1, 0.0).with_scale(Vec3::splat(0.4)),
             ChildOf(hand),
         ));
         return;

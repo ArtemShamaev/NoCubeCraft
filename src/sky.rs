@@ -13,7 +13,7 @@ use bevy::{
 use crate::{
     AppState,
     settings::Settings,
-    terrain::{NETHER_VIEW, Terrain, ViewDistance, is_nether},
+    terrain::{NETHER_VIEW, Terrain, ViewDistance, is_end, is_nether},
 };
 
 const DAY_LENGTH_SECS: f32 = 600.0;
@@ -47,6 +47,12 @@ const NETHER_BRIGHTNESS: f32 = 1100.0;
 /// The lava sea lights the caverns from below.
 const LAVA_GLOW: Srgba = Srgba::rgb(1.0, 0.45, 0.15);
 const LAVA_LUX: f32 = 2500.0;
+/// The End: a black-violet void with stars, and a pale violet light from nowhere in particular.
+const END_SKY: Srgba = Srgba::rgb(0.035, 0.02, 0.06);
+const END_ZENITH: Srgba = Srgba::rgb(0.008, 0.004, 0.02);
+const END_AMBIENT: Srgba = Srgba::rgb(0.8, 0.66, 1.0);
+const END_BRIGHTNESS: f32 = 650.0;
+const END_LUX: f32 = 2600.0;
 
 pub struct SkyPlugin;
 
@@ -183,6 +189,33 @@ fn advance(
 
     let (mut light, mut transform) = sun.into_inner();
     let (dome, mut dome_visibility) = dome.into_inner();
+    if eye.is_some_and(is_end) {
+        dome_visibility.set_if_neq(Visibility::Inherited);
+        *transform = Transform::default().looking_to(Vec3::new(0.3, -1.0, 0.2), Vec3::X);
+        light.illuminance = END_LUX;
+        light.color = Srgba::rgb(0.85, 0.78, 1.0).into();
+        clear.0 = END_SKY.into();
+        ambient.color = END_AMBIENT.into();
+        ambient.brightness = END_BRIGHTNESS;
+        if let Some(mut material) = sky_materials.get_mut(&dome.0) {
+            let linear = |c: Srgba| LinearRgba::from(c).to_vec4();
+            material.params = SkyParams {
+                zenith: linear(END_ZENITH),
+                horizon: linear(END_SKY),
+                // The "sun" straight up leaves the moon under the world; no daylight, no clouds.
+                sun: Vec3::Y.extend(0.0),
+                sun_color: Vec4::ZERO,
+                misc: Vec4::new(real.elapsed_secs() % 10_000.0, 1.0, 0.0, 0.0),
+                cave: Vec4::ZERO,
+            };
+        }
+        for (mut fog, _) in &mut fog {
+            fog.color = END_SKY.into();
+            fog.directional_light_color = Color::NONE;
+            fog.falloff = FogFalloff::Linear { start: view.0 * 0.5, end: view.0 * 0.95 };
+        }
+        return;
+    }
     if eye.is_some_and(is_nether) {
         dome_visibility.set_if_neq(Visibility::Hidden);
         *transform = Transform::default().looking_to(Vec3::new(0.3, 1.0, 0.2), Vec3::X);

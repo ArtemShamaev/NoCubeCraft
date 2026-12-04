@@ -70,9 +70,15 @@ const BASICS: [Recipe; 21] = [
     shaped(Cobblestone, 1, &["S"], &[('S', Stone)]),
 ];
 
+/// The way to the End.
+const END: [Recipe; 2] = [
+    shapeless(BlazePowder, 2, &[BlazeRod]),
+    shapeless(EyeOfEnder, 1, &[EnderPearl, BlazePowder]),
+];
+
 /// Every crafting recipe, in recipe-book order.
 pub fn recipes() -> impl Iterator<Item = &'static Recipe> {
-    BASICS.iter().chain(&WOOD_TOOLS).chain(&STONE_TOOLS).chain(&IRON_TOOLS).chain(&DIAMOND_TOOLS)
+    BASICS.iter().chain(&END).chain(&WOOD_TOOLS).chain(&STONE_TOOLS).chain(&IRON_TOOLS).chain(&DIAMOND_TOOLS)
 }
 
 impl Recipe {

@@ -10,6 +10,7 @@ use crate::{
     body::Body,
     containers::{ChestState, FurnaceState},
     drops::{self, Drop, Dropped, SavedDrop},
+    end::EndProgress,
     goals::Goals,
     items::{Inventory, PropKind},
     mobs::{Mob, SavedDog, SavedDogs},
@@ -69,6 +70,9 @@ struct State {
     founded_villages: Founded,
     #[serde(default)]
     portals: Vec<Portal>,
+    /// The dragon, dead or alive, and what has been put into the End.
+    #[serde(default)]
+    end: EndProgress,
 }
 
 /// The Shards are gone; anyone left where they used to float comes back to the ground.
@@ -200,6 +204,7 @@ fn load(
             for portal in state.portals {
                 portals::spawn(&mut commands, portal);
             }
+            commands.insert_resource(state.end);
         }
         result => {
             if let Err(error) = result {
@@ -282,6 +287,7 @@ pub struct SaveParams<'w, 's> {
     villagers: Query<'w, 's, (&'static Villager, &'static Trader, &'static Transform)>,
     portals: Query<'w, 's, &'static Portal>,
     founded: Option<Res<'w, Founded>>,
+    end: Option<Res<'w, EndProgress>>,
     props: Query<
         'w,
         's,
@@ -332,6 +338,7 @@ impl SaveParams<'_, '_> {
                 .collect(),
             founded_villages: (**self.founded.as_ref()?).clone(),
             portals: self.portals.iter().copied().collect(),
+            end: (**self.end.as_ref()?).clone(),
         };
         Some(Snapshot { state, edits: self.terrain.as_ref()?.edits_snapshot() })
     }
@@ -412,6 +419,7 @@ mod tests {
             townsfolk: Vec::new(),
             founded_villages: Founded::default(),
             portals: Vec::new(),
+            end: EndProgress { slain: true, dragon_health: Some(12.0), ..default() },
         };
         let text = ron::to_string(&state).unwrap();
         let back: State = ron::from_str(&text).unwrap();
@@ -421,6 +429,7 @@ mod tests {
         assert_eq!(back.position, state.position);
         assert!(back.dogs[0].sitting);
         assert_eq!(back.goals.stage, 4);
+        assert!(back.end.slain && back.end.dragon_health == Some(12.0));
     }
 
     #[test]

@@ -197,7 +197,8 @@ fn fall(
     for (entity, mut drop, mut transform) in &mut drops {
         drop.age += dt;
         drop.delay -= dt;
-        if drop.age > LIFETIME {
+        // The dragon egg is a trophy: it waits as long as it takes.
+        if drop.age > LIFETIME && drop.stack.item != Item::DragonEgg {
             commands.entity(entity).despawn();
             continue;
         }

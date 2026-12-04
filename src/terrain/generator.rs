@@ -1,12 +1,14 @@
 //! Deterministic world: height map, shaped surface cells, caves, ores, trees, ruins, villages
-//! and the Nether.
+//! the Nether, strongholds and the End.
 
 use bevy::math::{IVec2, IVec3, Vec3};
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin, RidgedMulti};
 
 use super::{
     blocks::{Block, Material, Shape},
+    end::{self, End},
     nether::{self, Nether},
+    stronghold::Strongholds,
     village::Villages,
     water::SEA_LEVEL,
 };
@@ -60,7 +62,9 @@ pub struct Generator {
     temperature: Fbm<Perlin>,
     humidity: Fbm<Perlin>,
     pub nether: Nether,
+    pub end: End,
     pub(super) villages: Villages,
+    pub(super) strongholds: Strongholds,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -99,7 +103,9 @@ impl Generator {
             temperature: Fbm::new(seed.wrapping_add(11)).set_octaves(3).set_frequency(1.0 / 900.0),
             humidity: Fbm::new(seed.wrapping_add(12)).set_octaves(3).set_frequency(1.0 / 700.0),
             nether: Nether::new(seed),
+            end: End::new(seed),
             villages: Villages::default(),
+            strongholds: Strongholds::default(),
         }
     }
 
@@ -181,6 +187,9 @@ impl Generator {
         if nether::contains(min.y, min.y + cell * n as f32) {
             return self.nether.sample(min, cell, n);
         }
+        if end::contains(min.y, min.y + cell * n as f32) {
+            return self.end.sample(min, cell, n);
+        }
         let columns = Columns::new(self, min, cell, n);
         let mut lattice = Lattice::new(min.floor().as_ivec3(), cell * n as f32);
         let mut out = vec![Block::AIR; n * n * n];
@@ -229,6 +238,7 @@ impl Generator {
         self.plant_trees(&mut out, min, cell, n);
         self.build_structures(&mut out, min, cell, n);
         self.build_villages(&mut out, min, cell, n);
+        self.build_strongholds(&mut out, min, cell, n);
         out
     }
 

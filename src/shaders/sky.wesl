@@ -82,7 +82,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if up > 0.0 {
         let p = dir.xz / (up + 0.08) * 1.4 + vec2(sky.misc.x * 0.006, sky.misc.x * 0.002);
         let c = fbm(p);
-        let cover = smoothstep(0.5, 0.78, c) * smoothstep(0.0, 0.25, up);
+        // misc.y is 1 where there are no clouds, as in the End.
+        let cover = smoothstep(0.5, 0.78, c) * smoothstep(0.0, 0.25, up) * (1.0 - sky.misc.y);
         let thickness = smoothstep(0.5, 0.95, c);
         let lit = mix(vec3(0.07, 0.08, 0.12), vec3(1.0), day) * mix(vec3(1.0), vec3(1.0, 0.7, 0.5), dusk);
         let cloud = lit * (1.0 - 0.35 * thickness) + sky.sun_color.rgb * pow(s, 8.0) * 0.4 * day;

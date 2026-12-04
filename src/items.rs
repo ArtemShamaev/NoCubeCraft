@@ -268,6 +268,16 @@ impl Item {
         }
     }
 
+    /// Wear the item takes before it is used up or stops working: a tool's digging, elytra's
+    /// gliding time (tenths of seconds), a booster's fuel (charges).
+    pub fn durability(self) -> Option<u32> {
+        match self {
+            Item::Elytra => Some(crate::flight::ELYTRA_DURABILITY),
+            Item::JetBooster => Some(crate::flight::BOOSTER_CHARGES),
+            _ => self.tool().map(|t| t.durability),
+        }
+    }
+
     pub fn tool(self) -> Option<Tool> {
         use ToolKind::*;
         let (kind, tier) = match self {
@@ -554,7 +564,7 @@ impl Item {
 pub struct Stack {
     pub item: Item,
     pub count: u32,
-    /// Durability used up, for tools.
+    /// Durability used up, for tools, elytra and boosters.
     pub wear: u32,
 }
 
@@ -572,11 +582,14 @@ pub const SLOTS: usize = 36;
 pub struct Inventory {
     pub slots: Vec<Option<Stack>>,
     pub selected: usize,
+    /// The back slot, where elytra are worn.
+    #[serde(default)]
+    pub back: Option<Stack>,
 }
 
 impl Default for Inventory {
     fn default() -> Self {
-        Self { slots: vec![None; SLOTS], selected: 0 }
+        Self { slots: vec![None; SLOTS], selected: 0, back: None }
     }
 }
 
@@ -603,7 +616,7 @@ impl Inventory {
 
     /// Adds a stack as is, keeping a tool's wear. Returns how many didn't fit.
     pub fn add_stack(&mut self, stack: Stack) -> u32 {
-        if stack.item.tool().is_none() {
+        if stack.item.durability().is_none() {
             return self.add(stack.item, stack.count);
         }
         match self.slots.iter_mut().find(|s| s.is_none()) {
@@ -676,6 +689,19 @@ impl Inventory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn back_slot_survives_a_save_and_old_saves_load() {
+        let inventory = Inventory { back: Some(Stack { wear: 123, ..Stack::new(Item::Elytra, 1) }), ..default() };
+        let back: Inventory = ron::from_str(&ron::to_string(&inventory).unwrap()).unwrap();
+        assert_eq!(back.back, inventory.back);
+        let old: Inventory = ron::from_str("(slots: [None], selected: 0)").unwrap();
+        assert!(old.back.is_none());
+        // Worn elytra keep their wear when put away.
+        let mut bag = Inventory::default();
+        bag.add_stack(inventory.back.unwrap());
+        assert_eq!(bag.slots[0].unwrap().wear, 123);
+    }
 
     #[test]
     fn add_stacks_then_overflows() {

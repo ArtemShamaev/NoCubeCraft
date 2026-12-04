@@ -17,6 +17,7 @@ mod effects;
 mod embedded;
 mod explosions;
 mod falling;
+mod flight;
 mod goals;
 mod hands;
 mod hud;
@@ -141,6 +142,7 @@ fn main() {
             trade::TradePlugin,
             portals::PortalsPlugin,
             explosions::ExplosionsPlugin,
+            flight::FlightPlugin,
         ));
     #[cfg(debug_assertions)]
     app.add_plugins(devtools::DevtoolsPlugin);

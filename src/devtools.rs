@@ -1,6 +1,6 @@
 //! Debug builds only: open a world straight from the environment, stand somewhere, take a
 //! screenshot once the terrain has settled, and quit. For looking at the game without
-//! clicking through menus:
+//! clicking through menus. No window opens: everything renders into a 1280×800 image.
 //!
 //! `NOCUBECRAFT_OPEN=<world> NOCUBECRAFT_SEED=<seed> NOCUBECRAFT_AT="x y z yaw pitch"
 //!  NOCUBECRAFT_TIME=0.25 NOCUBECRAFT_SHOT=shot.png cargo run`
@@ -14,8 +14,12 @@
 //! shows another player ahead, wearing elytra (`glide` spreads them, `boost` lights the flame).
 
 use bevy::{
+    camera::RenderTarget,
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::{
+        render_resource::TextureFormat,
+        view::screenshot::{Screenshot, save_to_disk},
+    },
 };
 
 use crate::{
@@ -31,10 +35,9 @@ use crate::{
     worlds,
 };
 
-/// The window's own app id, so the window manager can keep these windows off the main
-/// screen, e.g. in Hyprland:
-/// `hl.window_rule({ match = { class = "^nocubecraft-shot$" }, workspace = "9 silent" })`.
-const SHOT_APP_ID: &str = "nocubecraft-shot";
+/// What every camera draws into instead of a window.
+#[derive(Resource)]
+struct Canvas(Handle<Image>);
 
 pub struct DevtoolsPlugin;
 
@@ -43,13 +46,13 @@ impl Plugin for DevtoolsPlugin {
         if std::env::var_os("NOCUBECRAFT_OPEN").is_none() {
             return;
         }
-        // Set before the window opens, so the window manager sees it from the start.
-        let mut windows = app.world_mut().query::<&mut Window>();
-        for mut window in windows.iter_mut(app.world_mut()) {
-            window.name = Some(SHOT_APP_ID.into());
-            window.title = "NoCubeCraft — снимок".into();
-        }
-        app.add_systems(OnEnter(MenuPage::Main), open)
+        let image = Image::new_target_texture(1280, 800, TextureFormat::Rgba8UnormSrgb, None);
+        let canvas = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+        app.insert_resource(Canvas(canvas))
+            .add_observer(|add: On<Add<Camera>>, mut commands: Commands, canvas: Res<Canvas>| {
+            commands.entity(add.entity).insert(RenderTarget::Image(canvas.0.clone().into()));
+        })
+        .add_systems(OnEnter(MenuPage::Main), open)
             .add_systems(Update, (place, shoot).chain().run_if(in_state(AppState::Game)));
     }
 }
@@ -152,6 +155,7 @@ fn summon(summons: &mut MessageWriter<Summon>, player: &Player, at: Vec3) {
 /// Once no chunk has been building for a few seconds, takes the picture and quits.
 fn shoot(
     mut commands: Commands,
+    canvas: Res<Canvas>,
     time: Res<Time<Real>>,
     terrain: Res<Terrain>,
     player: Query<(&Player, &Transform), With<Body>>,
@@ -183,6 +187,6 @@ fn shoot(
         return;
     }
     let path = var("NOCUBECRAFT_SHOT").unwrap_or_else(|| "shot.png".into());
-    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+    commands.spawn(Screenshot::image(canvas.0.clone())).observe(save_to_disk(path));
     *shot = Some(0.0);
 }

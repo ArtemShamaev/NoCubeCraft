@@ -52,7 +52,7 @@ mod warden;
 mod worlds;
 
 use avian3d::prelude::*;
-use bevy::{asset::io::AssetSourceId, prelude::*};
+use bevy::{asset::io::AssetSourceId, prelude::*, window::ExitCondition};
 
 /// Title screen or a world being played.
 #[derive(States, Default, Debug, Clone, PartialEq, Eq, Hash)]
@@ -96,11 +96,14 @@ pub enum Mode {
 pub struct Creative(pub bool);
 
 fn main() {
+    // Debug screenshots render into an image, with no window on anyone's screen (devtools).
+    let headless = cfg!(debug_assertions) && std::env::var_os("NOCUBECRAFT_OPEN").is_some();
     let mut app = App::new();
     app.register_asset_source(AssetSourceId::Default, embedded::source())
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
-                primary_window: Some(Window { title: "NoCubeCraft".into(), ..default() }),
+                primary_window: (!headless).then(|| Window { title: "NoCubeCraft".into(), ..default() }),
+                exit_condition: if headless { ExitCondition::DontExit } else { ExitCondition::OnAllClosed },
                 ..default()
             }),
             PhysicsPlugins::default(),

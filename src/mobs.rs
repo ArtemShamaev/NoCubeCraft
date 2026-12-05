@@ -81,6 +81,10 @@ const BARTER_SECS: f32 = 3.0;
 const PIGLIN_SIGHT: f32 = 24.0;
 /// Health per second lost in lava by those not born to it.
 const LAVA_BURN: f32 = 4.0;
+/// A shulker's peek: seconds it takes to open, look and close again, the length of its Attack clip.
+pub const SHULKER_PEEK_SECS: f32 = 2.5;
+/// Share of a hit that gets through a shulker's closed shell.
+const SHULKER_SHELL: f32 = 0.2;
 /// Below the surface by this much counts as a cave, where monsters come out by day too.
 const CAVE_DEPTH: f32 = 8.0;
 
@@ -133,6 +137,7 @@ pub enum MobKind {
     Warden,
     Piglin,
     PiglinBrute,
+    Shulker,
 }
 
 /// What makes each kind of creature different.
@@ -250,7 +255,7 @@ impl MobKind {
         MobKind::ALL.into_iter().find(|k| format!("{k:?}").eq_ignore_ascii_case(&name))
     }
 
-    pub const ALL: [MobKind; 19] = [
+    pub const ALL: [MobKind; 20] = [
         MobKind::Sheep,
         MobKind::Zombie,
         MobKind::Cow,
@@ -270,6 +275,7 @@ impl MobKind {
         MobKind::Warden,
         MobKind::Piglin,
         MobKind::PiglinBrute,
+        MobKind::Shulker,
     ];
 
     pub fn species(self) -> &'static Species {
@@ -559,7 +565,27 @@ impl MobKind {
                 flying: false,
                 fireproof: false,
             },
+            MobKind::Shulker => &Species {
+                health: 24.0,
+                radius: 0.45,
+                height: 0.9,
+                walk: 0.0,
+                run: 0.0,
+                damage: 2.0,
+                drops: &[(Item::ShulkerShell, 0, 1)],
+                model: "models/mobs/shulker.glb",
+                clips: [0, 1, 2, 3, 4, 5],
+                scale: 1.0,
+                neutral: false,
+                flying: false,
+                fireproof: true,
+            },
         }
+    }
+
+    /// Sits where it was put: no wandering, no despawning when left far behind.
+    pub fn stationary(self) -> bool {
+        self == MobKind::Shulker
     }
 
     /// One of the monsters, as opposed to animals, whether it's after anyone right now or not.
@@ -624,6 +650,11 @@ impl Mob {
         self.dying.is_none()
     }
 
+    /// A shulker with its lid down.
+    pub fn shut(&self) -> bool {
+        self.kind == MobKind::Shulker && self.since_attack >= SHULKER_PEEK_SECS
+    }
+
     /// Whether it attacks the player.
     pub fn hostile(&self) -> bool {
         self.kind.monster() && !self.tame && (!self.kind.species().neutral || self.angry > 0.0)
@@ -634,11 +665,15 @@ impl Mob {
         if !self.alive() {
             return;
         }
-        self.health -= damage;
+        let shut = self.shut();
+        self.health -= if shut { damage * SHULKER_SHELL } else { damage };
         self.flash = 0.25;
         self.scared = 6.0;
         self.by_player = true;
         self.angry = ANGER_SECS;
+        if self.kind.stationary() {
+            return;
+        }
         let away = (at - from).with_y(0.0).normalize_or_zero();
         body.velocity = away * 6.0 + Vec3::Y * 4.5;
         body.ground_normal = None;
@@ -862,7 +897,11 @@ fn spawn_mobs(
     };
     *timer += dt;
     if *timer < period
-        || mobs.iter().filter(|m| !m.tame && m.kind.monster() == night && m.kind != MobKind::Warden).count() >= max
+        || mobs
+            .iter()
+            .filter(|m| !m.tame && m.kind.monster() == night && m.kind != MobKind::Warden && !m.kind.stationary())
+            .count()
+            >= max
     {
         return;
     }
@@ -1030,7 +1069,7 @@ fn think(
         let (to_player, who) = nearest.map_or((target - here, None), |(at, who)| (at - here, Some(who)));
         let alive = who.is_some();
         let far = everyone.iter().all(|p| p.distance(here) > DESPAWN_DISTANCE);
-        if far && !mob.tame {
+        if far && !mob.tame && !mob.kind.stationary() {
             commands.entity(entity).despawn();
             continue;
         }
@@ -1045,8 +1084,8 @@ fn think(
             body.descend = false;
             continue;
         }
-        // The Warden thinks for itself (see `warden`).
-        if mob.kind == MobKind::Warden {
+        // The Warden and the shulker think for themselves (see `warden`, `shulkers`).
+        if matches!(mob.kind, MobKind::Warden | MobKind::Shulker) {
             continue;
         }
         let species = mob.kind.species();
@@ -1411,7 +1450,7 @@ fn animate(
         let speed = animated.speed;
         let wanted = if !mob.alive() {
             model.death
-        } else if mob.since_attack < 0.6 {
+        } else if mob.since_attack < if mob.kind == MobKind::Shulker { SHULKER_PEEK_SECS } else { 0.6 } {
             model.attack
         } else if mob.flash > 0.1 && mob.kind.monster() {
             model.hurt

@@ -531,6 +531,11 @@ fn paint(c: &mut Canvas, item: Item) {
                 [0.6, 0.95, 1.0],
             );
         }
+        Item::ShulkerShell => {
+            c.shape(|p| ((p - Vec2::new(0.5, 0.42)).abs() / Vec2::new(0.36, 0.2)).max_element() - 1.0, [0.5, 0.3, 0.58]);
+            c.shape(|p| ((p - Vec2::new(0.5, 0.66)).abs() / Vec2::new(0.36, 0.16)).max_element() - 1.0, [0.72, 0.5, 0.8]);
+            c.shape(|p| ((p - Vec2::new(0.5, 0.66)).abs() / Vec2::new(0.16, 0.06)).max_element() - 1.0, [0.86, 0.7, 0.92]);
+        }
         Item::Bread => {
             c.shape(|p| ((p - Vec2::new(0.5, 0.55)) / Vec2::new(0.36, 0.2)).length() - 1.0, [0.72, 0.46, 0.2]);
             for x in [0.38, 0.5, 0.62] {

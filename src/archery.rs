@@ -18,6 +18,7 @@ use crate::{
     player::{self, Player, PlayerCamera},
     props::{Break, Prop},
     sculk::Vibration,
+    shulkers::Bullet,
     sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
     terrain::Terrain,
@@ -209,6 +210,7 @@ fn fly(
     mut arrows: Query<(Entity, &mut Arrow, &mut Transform)>,
     mut mobs: Query<(&mut Mob, &mut Body, &Transform), (Without<Player>, Without<Arrow>)>,
     props: Query<&Prop>,
+    bullets: Query<(), With<Bullet>>,
     player: Single<(&Transform, Option<&mut Body>), (With<Player>, Without<Mob>, Without<Arrow>)>,
     guests: Query<(&Transform, &AvatarOf), (Without<Player>, Without<Mob>, Without<Arrow>)>,
     (mut sounds, mut hurts, mut explode, mut vibrations, mut breaks): (
@@ -258,7 +260,16 @@ fn fly(
                 spatial_query.cast_ray_predicate(from, dir, length, true, &SpatialQueryFilter::default(), &|e| {
                     mobs.get(e).is_ok_and(|(m, ..)| m.alive() && !m.tame)
                         || props.get(e).is_ok_and(|p| p.0 == PropKind::EndCrystal)
+                        || bullets.contains(e)
                 });
+            // A shulker's bullet bursts.
+            if let Some(hit) = creature.filter(|h| h.distance < wall)
+                && bullets.contains(hit.entity)
+            {
+                commands.entity(hit.entity).despawn();
+                commands.entity(entity).despawn();
+                continue;
+            }
             // An end crystal hit by an arrow blows up.
             if let Some(hit) = creature.filter(|h| h.distance < wall)
                 && props.contains(hit.entity)
@@ -295,7 +306,7 @@ fn fly(
             {
                 hurts.write(ToClients {
                     targets: SendTargets::Single(guest.0),
-                    message: Hurt { amount: arrow.damage, push },
+                    message: Hurt { amount: arrow.damage, push, levitate: 0.0 },
                 });
                 commands.entity(entity).despawn();
                 continue;

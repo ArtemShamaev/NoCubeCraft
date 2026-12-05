@@ -42,6 +42,7 @@ mod rules;
 mod save;
 mod sculk;
 mod settings;
+mod shulkers;
 mod sky;
 mod sound;
 mod survival;
@@ -164,6 +165,7 @@ fn main() {
             end::EndPlugin,
             ender::EnderPlugin,
             dragon::DragonPlugin,
+            shulkers::ShulkersPlugin,
         ));
     #[cfg(debug_assertions)]
     app.add_plugins(devtools::DevtoolsPlugin);

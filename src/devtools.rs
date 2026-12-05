@@ -9,6 +9,8 @@
 //! `NOCUBECRAFT_LAND=<metres>` puts the player that high over the ground at x and z.
 //! `NOCUBECRAFT_PORTAL=1` also builds a lit portal around the player, to go through it, and
 //! `NOCUBECRAFT_SUMMON="ghast creeper"` puts creatures in a row in front of them.
+//! `NOCUBECRAFT_SURVIVAL=1` plays in survival (creatures notice the player), and
+//! `NOCUBECRAFT_LEVITATE=1` makes them float upwards, as if hit by a shulker's bullet.
 //! `NOCUBECRAFT_GLIDE=1` puts elytra and a booster on the player and sets them gliding along the
 //! view (with `NOCUBECRAFT_BOOST=1` the booster burns too), and `NOCUBECRAFT_AVATAR="glide boost"`
 //! shows another player ahead, wearing elytra (`glide` spreads them, `boost` lights the flame).
@@ -24,7 +26,7 @@ use bevy::{
 };
 
 use crate::{
-    AppState, MenuPage,
+    AppState, Creative, MenuPage,
     body::Body,
     items::{Inventory, Item},
     mobs::{MobKind, Summon},
@@ -83,6 +85,7 @@ fn place(
     mut lights: MessageWriter<Light>,
     mut commands: Commands,
     inventory: Option<ResMut<Inventory>>,
+    mut creative: ResMut<Creative>,
     mut done: Local<bool>,
 ) {
     let Ok((mut player, mut transform, mut body)) = player.single_mut() else { return };
@@ -131,6 +134,13 @@ fn place(
             Avatar { name: "Тест".into(), token: 99, look },
             Transform::from_translation(at).with_rotation(Quat::from_rotation_y(player.yaw + 0.6)),
         ));
+    }
+    if var("NOCUBECRAFT_SURVIVAL").is_some() {
+        creative.0 = false;
+    }
+    if var("NOCUBECRAFT_LEVITATE").is_some() {
+        body.flying = false;
+        body.levitate = 60.0;
     }
     if var("NOCUBECRAFT_PORTAL").is_some() {
         let base =

@@ -38,6 +38,9 @@ const STEP_HEIGHT: f32 = 0.55;
 const STEP_REACH: f32 = 0.25;
 const FLY_ACCELERATION: f32 = 8.0;
 const FLY_VERTICAL_SPEED: f32 = 8.0;
+/// Levitation lifts at this speed, settling to it at this rate.
+const LEVITATE_SPEED: f32 = 1.6;
+const LEVITATE_PULL: f32 = 3.0;
 
 pub struct BodyPlugin;
 
@@ -84,6 +87,8 @@ pub struct Body {
     pub glide_dir: Vec3,
     /// Seconds of booster flame left; while gliding it also pushes along `glide_dir`.
     pub boost: f32,
+    /// Seconds left of floating slowly upwards, whatever is underfoot.
+    pub levitate: f32,
     /// Speed lost to a wall this frame, for the one who steers to be hurt by.
     pub crash: f32,
     pub velocity: Vec3,
@@ -111,6 +116,7 @@ impl Body {
             gliding: false,
             glide_dir: Vec3::NEG_Z,
             boost: 0.0,
+            levitate: 0.0,
             crash: 0.0,
             velocity: Vec3::ZERO,
             ground_normal: None,
@@ -143,6 +149,7 @@ fn move_bodies(
     for (entity, mut body, mut transform) in &mut bodies {
         let body = &mut *body;
         body.boost = (body.boost - dt).max(0.0);
+        body.levitate = (body.levitate - dt).max(0.0);
         // Ground that isn't collidable yet would let bodies fall through; wait for it.
         let ahead = transform.translation + body.velocity * dt - Vec3::Y;
         if !terrain.has_collision_at(transform.translation) || !terrain.has_collision_at(ahead) {
@@ -178,7 +185,8 @@ fn move_bodies(
         body.in_lava = terrain.is_lava(middle);
         body.in_water = body.in_lava || terrain.is_water(transform.translation + offset);
         body.impact = 0.0;
-        let was_grounded = body.ground_normal.is_some();
+        let floating = body.levitate > 0.0;
+        let was_grounded = body.ground_normal.is_some() && !floating;
         if body.gliding && (body.in_water || was_grounded) {
             body.gliding = false;
         }
@@ -204,6 +212,8 @@ fn move_bodies(
             let thick = if body.in_lava { 0.5 } else { 1.0 };
             let target = if body.jump { SWIM_UP_SPEED * thick } else { -SINK_SPEED * thick };
             horizontal.with_y(body.velocity.y.lerp(target, 1.0 - (-WATER_DRAG * dt).exp()))
+        } else if floating {
+            horizontal.with_y(body.velocity.y.lerp(LEVITATE_SPEED, 1.0 - (-LEVITATE_PULL * dt).exp()))
         } else {
             match body.ground_normal {
                 Some(_) if jumped => horizontal.with_y(JUMP_SPEED),

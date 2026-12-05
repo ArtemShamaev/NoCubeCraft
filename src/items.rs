@@ -127,6 +127,7 @@ pub enum Item {
     NetheriteSword,
     BlackstoneBricks,
     GildedBlackstone,
+    ShulkerShell,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -295,6 +296,7 @@ impl Item {
             Item::NetheriteSword => "Незеритовый меч",
             Item::BlackstoneBricks => "Чёрные кирпичи",
             Item::GildedBlackstone => "Позолоченный чёрный камень",
+            Item::ShulkerShell => "Панцирь шалкера",
         }
     }
 
@@ -466,7 +468,7 @@ impl Item {
     }
 
     /// Every item, for the creative catalogue and commands.
-    pub const ALL: [Item; 115] = [
+    pub const ALL: [Item; 116] = [
         Item::Dirt,
         Item::Cobblestone,
         Item::Stone,
@@ -504,6 +506,7 @@ impl Item {
         Item::EnderPearl,
         Item::EyeOfEnder,
         Item::EchoShard,
+        Item::ShulkerShell,
         Item::DragonEgg,
         Item::Elytra,
         Item::JetBooster,

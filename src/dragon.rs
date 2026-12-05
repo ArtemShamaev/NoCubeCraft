@@ -322,7 +322,7 @@ fn fly(
     for (who, damage, push) in strikes {
         match who {
             Some(client) => {
-                hurts.write(ToClients { targets: SendTargets::Single(client), message: Hurt { amount: damage, push } });
+                hurts.write(ToClients { targets: SendTargets::Single(client), message: Hurt { amount: damage, push, levitate: 0.0 } });
             }
             None => {
                 if !creative.0 {

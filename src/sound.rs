@@ -403,7 +403,7 @@ fn creatures(
                 MobKind::Blaze => Sfx::Hiss,
                 MobKind::WitherSkeleton => Sfx::Rattle,
                 MobKind::Warden => Sfx::Growl,
-                MobKind::Cow | MobKind::Chicken | MobKind::Creeper | MobKind::MagmaCube => continue,
+                MobKind::Cow | MobKind::Chicken | MobKind::Creeper | MobKind::MagmaCube | MobKind::Shulker => continue,
             };
             sounds.write(PlaySound::at(sfx, transform.translation + Vec3::Y));
         }

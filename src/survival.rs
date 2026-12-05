@@ -52,6 +52,8 @@ impl Plugin for SurvivalPlugin {
 pub struct Hurt {
     pub amount: f32,
     pub push: Vec3,
+    /// Seconds of levitation.
+    pub levitate: f32,
 }
 
 fn take_hurt(
@@ -71,6 +73,7 @@ fn take_hurt(
         if let Ok(mut body) = body.single_mut() {
             body.velocity += hurt.push;
             body.ground_normal = None;
+            body.levitate = body.levitate.max(hurt.levitate);
         }
     }
 }

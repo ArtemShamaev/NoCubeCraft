@@ -148,7 +148,7 @@ fn blow(
         }
         for (transform, guest) in &guests {
             if let Some((amount, push)) = harm(transform.translation + Vec3::Y * 0.9) {
-                hurts.write(ToClients { targets: SendTargets::Single(guest.0), message: Hurt { amount, push } });
+                hurts.write(ToClients { targets: SendTargets::Single(guest.0), message: Hurt { amount, push, levitate: 0.0 } });
             }
         }
         for (mut mob, mut body, transform) in &mut mobs {

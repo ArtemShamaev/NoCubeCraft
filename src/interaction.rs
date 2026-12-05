@@ -16,6 +16,7 @@ use crate::{
     hud::{Progress, Toast},
     items::{HOTBAR, Inventory, Item, PropKind, Tool, ToolKind},
     mobs::{Attack, Mob, MobKind, Order, OrderKind, rand01},
+    shulkers::Bullet,
     player::{self, Player, PlayerCamera},
     portals::Light,
     props::{Break, Ignite, Place, Prop},
@@ -341,6 +342,7 @@ fn primary(
     mut progress: ResMut<Progress>,
     props: Query<&Transform, With<Prop>>,
     mobs: Query<(&Mob, &Transform), Without<Player>>,
+    bullets: Query<(), With<Bullet>>,
     (mut work, mut attack_cooldown): (Local<Work>, Local<f32>),
     mut feedback: Feedback,
 ) {
@@ -372,6 +374,14 @@ fn primary(
                     feedback.attacks.write(Attack { mob: entity, damage, from: player.translation });
                     inventory.wear_selected(1);
                     feedback.sounds.write(PlaySound::at(Sfx::Hit, transform.translation + Vec3::Y));
+                }
+                return;
+            }
+            // A shulker's bullet bursts at a blow.
+            if bullets.contains(entity) {
+                if *attack_cooldown <= 0.0 {
+                    *attack_cooldown = ATTACK_SECS;
+                    feedback.breaks.write(Break(entity));
                 }
                 return;
             }

@@ -277,7 +277,7 @@ fn hurt(
             body.ground_normal = None;
         }
     } else {
-        hurts.write(ToClients { targets: SendTargets::Single(id), message: Hurt { amount, push } });
+        hurts.write(ToClients { targets: SendTargets::Single(id), message: Hurt { amount, push, levitate: 0.0 } });
     }
 }
 

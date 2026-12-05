@@ -9,6 +9,7 @@
 //! `NOCUBECRAFT_LAND=<metres>` puts the player that high over the ground at x and z.
 //! `NOCUBECRAFT_PORTAL=1` also builds a lit portal around the player, to go through it, and
 //! `NOCUBECRAFT_SUMMON="ghast creeper"` puts creatures in a row in front of them.
+//! `NOCUBECRAFT_STAND=1` lets the player drop onto the ground once it has loaded (otherwise they hover),
 //! `NOCUBECRAFT_SURVIVAL=1` plays in survival (creatures notice the player), and
 //! `NOCUBECRAFT_LEVITATE=1` makes them float upwards, as if hit by a shulker's bullet.
 //! `NOCUBECRAFT_GLIDE=1` puts elytra and a booster on the player and sets them gliding along the
@@ -56,7 +57,7 @@ impl Plugin for DevtoolsPlugin {
                 commands.entity(add.entity).insert(RenderTarget::Image(canvas.0.clone().into()));
             })
             .add_systems(OnEnter(MenuPage::Main), open)
-            .add_systems(Update, (place, shoot).chain().run_if(in_state(AppState::Game)));
+            .add_systems(Update, (place, release, shoot).chain().run_if(in_state(AppState::Game)));
     }
 }
 
@@ -75,6 +76,17 @@ fn open(mut commands: Commands, mut state: ResMut<NextState<AppState>>, mut done
     };
     commands.insert_resource(world);
     state.set(AppState::Game);
+}
+
+/// With `NOCUBECRAFT_STAND`, ends the hovering once the ground under the player can be stood on.
+fn release(
+    terrain: Res<Terrain>,
+    mut player: Query<(&Transform, &mut Body), With<Player>>,
+) {
+    let Ok((transform, mut body)) = player.single_mut() else { return };
+    if var("NOCUBECRAFT_STAND").is_some() && body.flying && terrain.is_ready_around(transform.translation) {
+        body.flying = false;
+    }
 }
 
 /// Puts the player where asked, once.
@@ -139,7 +151,6 @@ fn place(
         creative.0 = false;
     }
     if var("NOCUBECRAFT_LEVITATE").is_some() {
-        body.flying = false;
         body.levitate = 60.0;
     }
     if var("NOCUBECRAFT_PORTAL").is_some() {

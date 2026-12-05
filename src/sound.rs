@@ -349,7 +349,14 @@ fn footsteps(
             | Material::Deepslate
             | Material::DeepslateBricks
             | Material::DeepslateTiles
-            | Material::ReinforcedDeepslate => Sfx::StepStone,
+            | Material::ReinforcedDeepslate
+            | Material::GoldOre
+            | Material::NetherGoldOre
+            | Material::GoldBlock
+            | Material::AncientDebris
+            | Material::NetheriteBlock
+            | Material::BlackstoneBricks
+            | Material::GildedBlackstone => Sfx::StepStone,
             _ => Sfx::StepGrass,
         };
         sounds.write(PlaySound { volume: 0.5, ..PlaySound::ui(sfx) });
@@ -391,7 +398,7 @@ fn creatures(
                 MobKind::Wolf => Sfx::Growl,
                 MobKind::Spider => Sfx::Hiss,
                 MobKind::Skeleton => Sfx::Rattle,
-                MobKind::Pigman => Sfx::Oink,
+                MobKind::Pigman | MobKind::Piglin | MobKind::PiglinBrute => Sfx::Oink,
                 MobKind::Ghast | MobKind::EnderDragon | MobKind::Enderman => Sfx::Moan,
                 MobKind::Blaze => Sfx::Hiss,
                 MobKind::WitherSkeleton => Sfx::Rattle,

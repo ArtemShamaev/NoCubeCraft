@@ -22,6 +22,7 @@ mod ender;
 mod explosions;
 mod falling;
 mod flight;
+mod bastions;
 mod fortresses;
 mod goals;
 mod hands;
@@ -150,6 +151,7 @@ fn main() {
         ))
         .add_plugins((
             villages::VillagesPlugin,
+            bastions::BastionsPlugin,
             fortresses::FortressesPlugin,
             villagers::VillagersPlugin,
             trade::TradePlugin,

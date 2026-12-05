@@ -88,6 +88,7 @@ const STONE: Rgb = [0.55, 0.54, 0.52];
 const IRON: Rgb = [0.82, 0.82, 0.86];
 const WOOD: Rgb = [0.55, 0.38, 0.22];
 const DARK_WOOD: Rgb = [0.36, 0.24, 0.13];
+const GOLD: Rgb = [0.96, 0.78, 0.2];
 
 fn paint(c: &mut Canvas, item: Item) {
     match item {
@@ -263,7 +264,11 @@ fn paint(c: &mut Canvas, item: Item) {
             c.shape(|p| (p.distance(Vec2::new(0.66, 0.34)) - 0.09).abs() - 0.012, DARK_WOOD);
         }
         Item::Stick => c.shape(|p| segment(p, Vec2::new(0.22, 0.8), Vec2::new(0.78, 0.2)) - 0.045, WOOD),
-        Item::WoodenPickaxe | Item::StonePickaxe | Item::IronPickaxe | Item::DiamondPickaxe => {
+        Item::WoodenPickaxe
+        | Item::StonePickaxe
+        | Item::IronPickaxe
+        | Item::DiamondPickaxe
+        | Item::NetheritePickaxe => {
             handle(c);
             let color = head_color(item);
             // An arc across the top of the handle.
@@ -277,7 +282,7 @@ fn paint(c: &mut Canvas, item: Item) {
                 color,
             );
         }
-        Item::WoodenShovel | Item::StoneShovel | Item::IronShovel | Item::DiamondShovel => {
+        Item::WoodenShovel | Item::StoneShovel | Item::IronShovel | Item::DiamondShovel | Item::NetheriteShovel => {
             handle(c);
             let color = head_color(item);
             c.shape(
@@ -285,11 +290,47 @@ fn paint(c: &mut Canvas, item: Item) {
                 color,
             );
         }
-        Item::WoodenSword | Item::StoneSword | Item::IronSword | Item::DiamondSword => {
+        Item::WoodenSword | Item::StoneSword | Item::IronSword | Item::DiamondSword | Item::NetheriteSword => {
             let color = head_color(item);
             c.shape(|p| segment(p, Vec2::new(0.22, 0.78), Vec2::new(0.34, 0.66)) - 0.05, DARK_WOOD);
             c.shape(|p| segment(p, Vec2::new(0.24, 0.56), Vec2::new(0.44, 0.76)) - 0.04, DARK_WOOD);
             c.shape(|p| segment(p, Vec2::new(0.36, 0.64), Vec2::new(0.8, 0.2)) - 0.055, color);
+        }
+        Item::GoldOre => {
+            c.lump(STONE, 0.18);
+            c.speckle(GOLD, 0.7);
+        }
+        Item::GoldIngot => {
+            c.shape(|p| trapezoid(p, 0.62, 0.3, 0.42, 0.2), GOLD);
+            c.shape(|p| segment(p, Vec2::new(0.36, 0.48), Vec2::new(0.6, 0.48)) - 0.02, [1.0, 0.95, 0.6]);
+        }
+        Item::GoldBlock => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.36), 0.04), GOLD);
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.26), 0.03).abs() - 0.012, [1.0, 0.92, 0.5]);
+        }
+        Item::AncientDebris => {
+            c.lump([0.32, 0.2, 0.17], 0.2);
+            c.speckle([0.6, 0.4, 0.34], 0.7);
+        }
+        Item::NetheriteScrap => {
+            c.shape(
+                |p| rounded_box(rotate(p - Vec2::splat(0.5), 0.5), Vec2::ZERO, Vec2::new(0.2, 0.12), 0.03),
+                [0.35, 0.22, 0.2],
+            );
+            c.speckle([0.6, 0.4, 0.34], 0.7);
+        }
+        Item::NetheriteIngot => {
+            c.shape(|p| trapezoid(p, 0.62, 0.3, 0.42, 0.2), [0.24, 0.2, 0.23]);
+            c.shape(|p| segment(p, Vec2::new(0.36, 0.48), Vec2::new(0.6, 0.48)) - 0.02, [0.55, 0.4, 0.4]);
+        }
+        Item::NetheriteBlock => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.36), 0.04), [0.2, 0.17, 0.2]);
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.26), 0.03).abs() - 0.012, [0.45, 0.33, 0.33]);
+        }
+        Item::BlackstoneBricks => brick_block(c, [0.17, 0.14, 0.19], [0.08, 0.06, 0.1]),
+        Item::GildedBlackstone => {
+            c.lump([0.14, 0.12, 0.15], 0.15);
+            c.speckle(GOLD, 0.8);
         }
         Item::Diamond => {
             c.shape(|p| rotated_square(p, Vec2::splat(0.5), 0.26), [0.4, 0.9, 0.95]);
@@ -310,7 +351,7 @@ fn paint(c: &mut Canvas, item: Item) {
             c.shape(|p| segment(p, Vec2::new(0.16, 0.46), Vec2::new(0.84, 0.46)) - 0.02, DARK_WOOD);
             c.shape(|p| rounded_box(p, Vec2::new(0.5, 0.5), Vec2::new(0.06, 0.08), 0.02), [0.9, 0.78, 0.35]);
         }
-        Item::WoodenAxe | Item::StoneAxe | Item::IronAxe | Item::DiamondAxe => {
+        Item::WoodenAxe | Item::StoneAxe | Item::IronAxe | Item::DiamondAxe | Item::NetheriteAxe => {
             handle(c);
             let color = head_color(item);
             c.shape(
@@ -520,7 +561,8 @@ pub fn head_color(item: Item) -> Rgb {
         0 => [0.66, 0.49, 0.3],
         1 => STONE,
         2 => IRON,
-        _ => [0.4, 0.9, 0.95],
+        3 => [0.4, 0.9, 0.95],
+        _ => [0.26, 0.22, 0.25],
     }
 }
 

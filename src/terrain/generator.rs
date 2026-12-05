@@ -36,6 +36,9 @@ const CAVERN_THRESHOLD: f32 = 0.56;
 /// Iron only appears below this height, diamonds far deeper.
 const IRON_MAX_Y: f32 = 10.0;
 const DIAMOND_MAX_Y: f32 = -8.0;
+/// Gold hides in single cubic metres below this, rarer than iron.
+const GOLD_MAX_Y: f32 = -2.0;
+const GOLD_CHANCE: f32 = 0.009;
 /// Obsidian lies deeper still.
 const OBSIDIAN_MAX_Y: f32 = -22.0;
 /// Emeralds hide in mountains, one cell at a time.
@@ -536,6 +539,8 @@ impl Lattice {
             Material::DiamondOre
         } else if p.y < IRON_MAX_Y && v[3] > 0.55 {
             Material::IronOre
+        } else if p.y < GOLD_MAX_Y && hash3(p.floor().as_ivec3(), 0x601d) < GOLD_CHANCE {
+            Material::GoldOre
         } else if v[2] > 0.5 {
             Material::CoalOre
         } else if v[2] < -0.62 {
@@ -643,6 +648,21 @@ pub(super) fn value_noise(p: Vec3, seed: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gold_hides_deep_underground_and_rarer_than_iron() {
+        let g = Generator::new(1337);
+        let (mut gold, mut iron) = (0, 0);
+        for x in 0..4 {
+            for z in 0..4 {
+                let blocks = g.sample(Vec3::new(x as f32 * 16.0, -30.0, z as f32 * 16.0), 0.25, 64, true);
+                gold += blocks.iter().filter(|b| b.material == Material::GoldOre).count();
+                iron += blocks.iter().filter(|b| b.material == Material::IronOre).count();
+            }
+        }
+        assert!(gold > 0, "no gold ore");
+        assert!(gold < iron, "gold {gold} is not rarer than iron {iron}");
+    }
 
     #[test]
     fn same_seed_same_world() {

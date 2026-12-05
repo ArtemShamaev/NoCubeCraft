@@ -10,10 +10,11 @@ use bevy::math::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 
 use super::{
-    blocks::{Block, Material},
+    bastion::Bastion,
+    blocks::{Block, Material, SIDES},
     decor::Feature,
     fortress::Fortress,
-    generator::{corner_shape, hash2},
+    generator::{corner_shape, hash2, hash3},
 };
 
 /// The bedrock floor of the Nether, in metres.
@@ -55,6 +56,11 @@ const BIOME_CENTERS: [(NetherBiome, [f64; 2], f64); 5] = [
 ];
 /// Metres per wavelength of the climate noises: biomes are a couple of hundred metres across.
 const BIOME_SCALE: f64 = 150.0;
+/// Gold of the Nether fills this share of the rock's cubic metres.
+const GOLD_CHANCE: f32 = 0.012;
+/// Ancient debris: half-metre cubes in the bottom quarter, fully buried.
+const DEBRIS_CHANCE: f32 = 0.006;
+const DEBRIS_MAX_UP: f32 = NETHER_HEIGHT / 4.0;
 /// Growths and fortresses are left out of regions made of cells coarser than this: they lie
 /// beyond the haze.
 const DECOR_MAX_CELL: f32 = 1.0;
@@ -67,6 +73,7 @@ pub struct Nether {
     climate: [Perlin; 2],
     edge: Perlin,
     pub(super) fortresses: Mutex<HashMap<IVec2, Option<Arc<Fortress>>>>,
+    pub(super) bastions: Mutex<HashMap<IVec2, Option<Arc<Bastion>>>>,
     pub(super) decor: Mutex<HashMap<IVec2, Arc<Vec<Feature>>>>,
 }
 
@@ -80,6 +87,7 @@ impl Nether {
             climate: [Perlin::new(seed.wrapping_add(34)), Perlin::new(seed.wrapping_add(35))],
             edge: Perlin::new(seed.wrapping_add(36)),
             fortresses: Mutex::default(),
+            bastions: Mutex::default(),
             decor: Mutex::default(),
         }
     }
@@ -156,6 +164,12 @@ impl Nether {
         if material == rock && lattice.at(c) < 0.35 && self.quartz.get((c / 1.7).as_dvec3().to_array()) > 0.62 {
             return Material::QuartzOre;
         }
+        if material == rock && hash3(c.floor().as_ivec3(), 0x9013) < GOLD_CHANCE {
+            return Material::NetherGoldOre;
+        }
+        if up < DEBRIS_MAX_UP && hash3((c * 2.0).floor().as_ivec3(), 0xde61) < DEBRIS_CHANCE && buried(lattice, c) {
+            return Material::AncientDebris;
+        }
         material
     }
 
@@ -208,6 +222,7 @@ impl Nether {
         if cell <= DECOR_MAX_CELL {
             self.grow(&mut out, min, cell, n);
             self.build_fortresses(&mut out, min, cell, n);
+            self.build_bastions(&mut out, min, cell, n);
         }
         out
     }
@@ -257,6 +272,11 @@ impl Lattice {
     }
 }
 
+/// Whether solid rock lies a metre around `c` on every side.
+fn buried(lattice: &Lattice, c: Vec3) -> bool {
+    SIDES.iter().all(|s| lattice.at(c + s.as_vec3()) > 0.0)
+}
+
 /// Where a portal at `p` leads: the Nether shrinks distances, the overworld stretches them.
 pub fn linked(p: Vec3) -> Vec2 {
     if is_nether(p) { p.xz() * NETHER_SCALE } else { p.xz() / NETHER_SCALE }
@@ -282,6 +302,35 @@ mod tests {
             .flat_map(|x| (-6..6).map(move |z| Vec3::new(x as f32 * 64.0, NETHER_BOTTOM + 64.0, z as f32 * 64.0)))
             .any(|m| nether.sample(m, 1.0, 64).iter().any(|b| b.material == Material::Glowstone));
         assert!(glow, "no glowstone anywhere");
+    }
+
+    #[test]
+    fn gold_and_buried_debris_lie_in_the_rock() {
+        let nether = Nether::new(1337);
+        let (mut gold, mut debris) = (0, 0);
+        let n = 64;
+        for x in 0..4 {
+            for z in 0..4 {
+                let min = Vec3::new(x as f32 * 16.0, NETHER_BOTTOM + 2.0, z as f32 * 16.0);
+                let blocks = nether.sample(min, 0.25, n);
+                gold += blocks.iter().filter(|b| b.material == Material::NetherGoldOre).count();
+                for (i, _) in blocks.iter().enumerate().filter(|(_, b)| b.material == Material::AncientDebris) {
+                    debris += 1;
+                    let (cx, cy, cz) = ((i % n) as i32, (i / n % n) as i32, (i / (n * n)) as i32);
+                    assert!(min.y + cy as f32 * 0.25 < NETHER_BOTTOM + NETHER_HEIGHT / 4.0);
+                    // Never beside the air.
+                    for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+                        let at = IVec3::new(cx + dx, cy + dy, cz + dz);
+                        if at.cmpge(IVec3::ZERO).all() && at.cmplt(IVec3::splat(n as i32)).all() {
+                            let j = (at.x + n as i32 * (at.y + n as i32 * at.z)) as usize;
+                            assert!(!blocks[j].is_air(), "exposed debris at {min} cell {cx} {cy} {cz}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(gold > 0, "no Nether gold");
+        assert!(debris > 0, "no ancient debris");
     }
 
     #[test]

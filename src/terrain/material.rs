@@ -88,5 +88,12 @@ pub fn albedo(material: Material) -> [f32; 3] {
         Material::SculkSensor => [0.02, 0.08, 0.09],
         Material::SculkShrieker => [0.03, 0.08, 0.07],
         Material::ReinforcedDeepslate => [0.025, 0.03, 0.035],
+        Material::GoldOre => [0.077, 0.072, 0.058],
+        Material::NetherGoldOre => [0.18, 0.07, 0.055],
+        Material::GoldBlock => [0.8, 0.55, 0.06],
+        Material::AncientDebris => [0.09, 0.05, 0.045],
+        Material::NetheriteBlock => [0.035, 0.03, 0.033],
+        Material::BlackstoneBricks => [0.035, 0.03, 0.042],
+        Material::GildedBlackstone => [0.03, 0.026, 0.037],
     }
 }

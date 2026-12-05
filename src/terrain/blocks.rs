@@ -103,10 +103,24 @@ pub enum Material {
     SculkShrieker,
     /// Unbreakable armour of ancient cities.
     ReinforcedDeepslate,
+    /// Stone veined with gold, deep underground.
+    GoldOre,
+    /// Netherrack flecked with gold.
+    NetherGoldOre,
+    /// Nine ingots of gold.
+    GoldBlock,
+    /// Rare brown rock buried in the Nether's depths; smelts into netherite.
+    AncientDebris,
+    /// Nine ingots of netherite.
+    NetheriteBlock,
+    /// Cut blackstone bricks of bastions.
+    BlackstoneBricks,
+    /// Blackstone with flecks of gold.
+    GildedBlackstone,
 }
 
 impl Material {
-    pub const ALL: [Material; 52] = [
+    pub const ALL: [Material; 59] = [
         Material::Air,
         Material::Grass,
         Material::Dirt,
@@ -159,6 +173,13 @@ impl Material {
         Material::SculkSensor,
         Material::SculkShrieker,
         Material::ReinforcedDeepslate,
+        Material::GoldOre,
+        Material::NetherGoldOre,
+        Material::GoldBlock,
+        Material::AncientDebris,
+        Material::NetheriteBlock,
+        Material::BlackstoneBricks,
+        Material::GildedBlackstone,
     ];
 
     pub fn from_u8(value: u8) -> Option<Material> {
@@ -442,6 +463,7 @@ mod tests {
         assert_eq!(Material::Cobblestone as u8, 27);
         assert_eq!(Material::NetherBrick as u8, 28);
         assert_eq!(Material::ReinforcedDeepslate as u8, 51);
+        assert_eq!(Material::GildedBlackstone as u8, 58);
     }
 
     #[test]

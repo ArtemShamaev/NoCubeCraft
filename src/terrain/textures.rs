@@ -79,8 +79,18 @@ pub fn layer(material: Material) -> u32 {
         | Material::Sculk
         | Material::SculkSensor
         | Material::SculkShrieker
-        | Material::ReinforcedDeepslate => 2,
-        Material::Sand | Material::SoulSand | Material::Glowstone | Material::Shroomlight | Material::EndStone => 3,
+        | Material::ReinforcedDeepslate
+        | Material::GoldOre
+        | Material::NetherGoldOre
+        | Material::AncientDebris
+        | Material::NetheriteBlock
+        | Material::GildedBlackstone => 2,
+        Material::Sand
+        | Material::GoldBlock
+        | Material::SoulSand
+        | Material::Glowstone
+        | Material::Shroomlight
+        | Material::EndStone => 3,
         Material::Planks | Material::Brace | Material::Cache => 4,
         Material::Wood | Material::CrimsonStem | Material::WarpedStem => 5,
         Material::Leaves => 6,
@@ -91,7 +101,8 @@ pub fn layer(material: Material) -> u32 {
         | Material::Purpur
         | Material::EndStoneBricks
         | Material::DeepslateBricks
-        | Material::DeepslateTiles => 8,
+        | Material::DeepslateTiles
+        | Material::BlackstoneBricks => 8,
         Material::Sandstone => SANDSTONE_LAYER,
         Material::Gravel | Material::Cobblestone => 10,
         Material::Clay => 11,

@@ -192,7 +192,7 @@ impl Nether {
     fn features_in(&self, id: IVec2) -> Vec<Feature> {
         let mut rng = Rng(hash2(id + IVec2::new(901, -477)));
         let (x, z) = ((id.x as f32 + rng.next()) * GRID, (id.y as f32 + rng.next()) * GRID);
-        if self.in_fortress(Vec2::new(x, z)) {
+        if self.in_fortress(Vec2::new(x, z)) || self.in_bastion(Vec2::new(x, z)) {
             return Vec::new();
         }
         let biome = self.biome(x, z);

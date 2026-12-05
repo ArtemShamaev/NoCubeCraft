@@ -74,12 +74,38 @@ const BASICS: [Recipe; 22] = [
 /// Seven iron ingots around a furnace: a nozzle, a tank and the fire to burn it.
 const FLIGHT: [Recipe; 1] = [shaped(JetBooster, 1, &["III", "IFI", "I I"], &[('I', IronIngot), ('F', Furnace)])];
 
+/// Gold and netherite: ingots from blocks and back, and the diamond tools upgraded at the grid.
+const NETHER: [Recipe; 10] = [
+    shaped(GoldBlock, 1, &["III", "III", "III"], &[('I', GoldIngot)]),
+    shapeless(GoldIngot, 9, &[GoldBlock]),
+    shapeless(
+        NetheriteIngot,
+        1,
+        &[NetheriteScrap, NetheriteScrap, NetheriteScrap, NetheriteScrap, GoldIngot, GoldIngot, GoldIngot, GoldIngot],
+    ),
+    shaped(NetheriteBlock, 1, &["III", "III", "III"], &[('I', NetheriteIngot)]),
+    shapeless(NetheriteIngot, 9, &[NetheriteBlock]),
+    shapeless(NetheritePickaxe, 1, &[DiamondPickaxe, NetheriteIngot]),
+    shapeless(NetheriteShovel, 1, &[DiamondShovel, NetheriteIngot]),
+    shapeless(NetheriteAxe, 1, &[DiamondAxe, NetheriteIngot]),
+    shapeless(NetheriteSword, 1, &[DiamondSword, NetheriteIngot]),
+    shaped(BlackstoneBricks, 4, &["SS", "SS"], &[('S', Blackstone)]),
+];
+
 /// The way to the End.
 const END: [Recipe; 1] = [shapeless(EyeOfEnder, 1, &[EnderPearl, BlazePowder])];
 
 /// Every crafting recipe, in recipe-book order.
 pub fn recipes() -> impl Iterator<Item = &'static Recipe> {
-    BASICS.iter().chain(&FLIGHT).chain(&END).chain(&WOOD_TOOLS).chain(&STONE_TOOLS).chain(&IRON_TOOLS).chain(&DIAMOND_TOOLS)
+    BASICS
+        .iter()
+        .chain(&FLIGHT)
+        .chain(&END)
+        .chain(&NETHER)
+        .chain(&WOOD_TOOLS)
+        .chain(&STONE_TOOLS)
+        .chain(&IRON_TOOLS)
+        .chain(&DIAMOND_TOOLS)
 }
 
 impl Recipe {
@@ -185,6 +211,8 @@ pub fn find(grid: &[Option<Item>], width: usize) -> Option<&'static Recipe> {
 pub fn smelt(item: Item) -> Option<Item> {
     match item {
         IronOre => Some(IronIngot),
+        GoldOre => Some(GoldIngot),
+        AncientDebris => Some(NetheriteScrap),
         Cobblestone => Some(Stone),
         Mutton => Some(CookedMutton),
         Beef => Some(CookedBeef),
@@ -232,6 +260,27 @@ mod tests {
             assert_eq!((found.output, found.count), (recipe.output, recipe.count));
             assert_eq!(recipe.ingredients().len(), recipe.layout(width).iter().flatten().count());
         }
+    }
+
+    #[test]
+    fn debris_becomes_netherite_tools_and_gold_goes_both_ways() {
+        let craft = |items: &[Item]| {
+            let mut grid = vec![None; 9];
+            for (cell, item) in grid.iter_mut().zip(items) {
+                *cell = Some(*item);
+            }
+            find(&grid, 3).map(|r| (r.output, r.count))
+        };
+        let scrap = smelt(AncientDebris).expect("debris smelts");
+        assert_eq!(scrap, NetheriteScrap);
+        assert_eq!(smelt(GoldOre), Some(GoldIngot));
+        let ingot = craft(&[scrap, scrap, scrap, scrap, GoldIngot, GoldIngot, GoldIngot, GoldIngot]);
+        assert_eq!(ingot, Some((NetheriteIngot, 1)));
+        assert_eq!(craft(&[DiamondPickaxe, NetheriteIngot]), Some((NetheritePickaxe, 1)));
+        assert_eq!(craft(&[NetheriteIngot, DiamondSword]), Some((NetheriteSword, 1)));
+        assert_eq!(craft(&[GoldIngot; 9]), Some((GoldBlock, 1)));
+        assert_eq!(craft(&[GoldBlock]), Some((GoldIngot, 9)));
+        assert_eq!(craft(&[NetheriteIngot; 9]), Some((NetheriteBlock, 1)));
     }
 
     #[test]

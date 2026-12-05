@@ -20,6 +20,8 @@ const QUARTZ: vec3<f32> = vec3(0.9, 0.88, 0.8);
 const MAGMA_GLOW: vec3<f32> = vec3(1.6, 0.45, 0.08);
 const SHROOM_GLOW: vec3<f32> = vec3(1.8, 0.62, 0.1);
 const IRON: vec3<f32> = vec3(0.45, 0.20, 0.09);
+const GOLD: vec3<f32> = vec3(1.0, 0.5, 0.06);
+const DEBRIS: vec3<f32> = vec3(0.42, 0.24, 0.2);
 
 fn hash(p: vec3<i32>) -> f32 {
     var h = (bitcast<u32>(p.x) * 0x8da6b343u) ^ (bitcast<u32>(p.y) * 0xd8163841u) ^ (bitcast<u32>(p.z) * 0xcb1ab31fu);
@@ -136,10 +138,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Magma glows dimly, brighter in its cracks.
         let fleck = noise(p * 6.0);
         pbr_input.material.emissive = vec4(MAGMA_GLOW * (0.12 + 0.7 * step(0.55, fleck)), 0.0);
+    } else if code > 9.5 {
+        // Gilded blackstone: thin gold specks in dark stone, finer than ore flecks.
+        let speck = step(0.74, noise(p * 14.0)) * step(0.45, noise(p * 3.0 + 7.0));
+        color = mix(color, GOLD, speck * 0.9);
+        pbr_input.material.emissive = vec4(GOLD * 0.3 * speck, 0.0);
     } else if code > 0.5 {
         let fleck = step(0.6, noise(p * 6.0));
-        let ore = select(select(select(select(COAL, IRON, code > 1.5), DIAMOND, code > 2.5), EMERALD, code > 4.5), QUARTZ, code > 6.5);
+        var ore = select(select(select(select(COAL, IRON, code > 1.5), DIAMOND, code > 2.5), EMERALD, code > 4.5), QUARTZ, code > 6.5);
+        ore = select(ore, GOLD, code > 7.5);
+        ore = select(ore, DEBRIS, code > 8.5);
         color = mix(color, ore, fleck * 0.85);
+        if code > 7.5 && code < 8.5 {
+            // Gold gleams a little by itself.
+            pbr_input.material.emissive = vec4(GOLD * 0.35 * fleck, 0.0);
+        }
     }
     pbr_input.material.base_color = vec4(color, 1.0);
     pbr_input.material.perceptual_roughness = mix(rough_ao.r, 0.9, far);

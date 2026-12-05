@@ -103,9 +103,14 @@ fn loot(seed: u32) -> ChestState {
         (Item::NetherWart, 3, 7, 0.6),
         (Item::Gunpowder, 2, 5, 0.4),
     ];
+    stock(seed, &TABLE)
+}
+
+/// A chest holding each item of a table of (item, fewest, most, chance) by its chance.
+pub fn stock(seed: u32, table: &[(Item, u32, u32, f32)]) -> ChestState {
     let mut chest = ChestState::default();
     let mut slot = 0;
-    for (i, &(item, least, most, chance)) in TABLE.iter().enumerate() {
+    for (i, &(item, least, most, chance)) in table.iter().enumerate() {
         if rand01(seed ^ (i as u32 * 0x2f1)) < chance {
             let count = least + (rand01(seed ^ (i as u32 * 0x91)) * (most - least + 1) as f32) as u32;
             let n = chest.slots.len();

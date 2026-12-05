@@ -114,6 +114,19 @@ pub enum Item {
     SculkSensor,
     SculkShrieker,
     EchoShard,
+    GoldOre,
+    GoldIngot,
+    GoldBlock,
+    AncientDebris,
+    NetheriteScrap,
+    NetheriteIngot,
+    NetheriteBlock,
+    NetheritePickaxe,
+    NetheriteShovel,
+    NetheriteAxe,
+    NetheriteSword,
+    BlackstoneBricks,
+    GildedBlackstone,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -127,7 +140,7 @@ pub enum ToolKind {
 #[derive(Clone, Copy, Debug)]
 pub struct Tool {
     pub kind: ToolKind,
-    /// 0 wood, 1 stone, 2 iron, 3 diamond.
+    /// 0 wood, 1 stone, 2 iron, 3 diamond, 4 netherite.
     pub tier: u8,
     /// Speed multiplier on the materials the tool is made for.
     pub speed: f32,
@@ -269,6 +282,19 @@ impl Item {
             Item::SculkSensor => "Скалковый датчик",
             Item::SculkShrieker => "Скалковый крикун",
             Item::EchoShard => "Осколок эха",
+            Item::GoldOre => "Золотая руда",
+            Item::GoldIngot => "Золотой слиток",
+            Item::GoldBlock => "Золотой блок",
+            Item::AncientDebris => "Древние обломки",
+            Item::NetheriteScrap => "Незеритовый лом",
+            Item::NetheriteIngot => "Незеритовый слиток",
+            Item::NetheriteBlock => "Незеритовый блок",
+            Item::NetheritePickaxe => "Незеритовая кирка",
+            Item::NetheriteShovel => "Незеритовая лопата",
+            Item::NetheriteAxe => "Незеритовый топор",
+            Item::NetheriteSword => "Незеритовый меч",
+            Item::BlackstoneBricks => "Чёрные кирпичи",
+            Item::GildedBlackstone => "Позолоченный чёрный камень",
         }
     }
 
@@ -309,10 +335,14 @@ impl Item {
             Item::DiamondShovel => (Shovel, 3),
             Item::DiamondAxe => (Axe, 3),
             Item::DiamondSword => (Sword, 3),
+            Item::NetheritePickaxe => (Pickaxe, 4),
+            Item::NetheriteShovel => (Shovel, 4),
+            Item::NetheriteAxe => (Axe, 4),
+            Item::NetheriteSword => (Sword, 4),
             _ => return None,
         };
-        let speed = [2.0, 3.0, 5.0, 7.0][tier as usize];
-        let durability = [1500, 4000, 15000, 50000][tier as usize];
+        let speed = [2.0, 3.0, 5.0, 7.0, 9.0][tier as usize];
+        let durability = [1500, 4000, 15000, 50000, 90000][tier as usize];
         let damage = match kind {
             Sword => 4.0 + tier as f32,
             Axe => 3.0 + tier as f32,
@@ -364,12 +394,17 @@ impl Item {
             Item::Sculk => Some(Material::Sculk),
             Item::SculkSensor => Some(Material::SculkSensor),
             Item::SculkShrieker => Some(Material::SculkShrieker),
+            Item::GoldBlock => Some(Material::GoldBlock),
+            Item::NetheriteBlock => Some(Material::NetheriteBlock),
+            Item::BlackstoneBricks => Some(Material::BlackstoneBricks),
+            Item::GildedBlackstone => Some(Material::GildedBlackstone),
             _ => None,
         }
     }
 
     /// The item a dug-out block turns into, given the pickaxe tier in hand (if any):
-    /// iron needs stone or better, diamonds and emeralds iron or better, obsidian diamond.
+    /// iron needs stone or better, diamonds, emeralds and gold iron or better, obsidian and ancient
+    /// debris diamond; gold of the Nether gives way to any pickaxe.
     pub fn mined(material: Material, pickaxe: Option<u8>) -> Option<Item> {
         match material {
             Material::Air => None,
@@ -415,6 +450,13 @@ impl Item {
             Material::Sculk => Some(Item::Sculk),
             Material::SculkSensor => Some(Item::SculkSensor),
             Material::SculkShrieker => Some(Item::SculkShrieker),
+            Material::GoldOre => pickaxe.is_some_and(|t| t >= 2).then_some(Item::GoldOre),
+            Material::NetherGoldOre => pickaxe.is_some().then_some(Item::GoldOre),
+            Material::AncientDebris => pickaxe.is_some_and(|t| t >= 3).then_some(Item::AncientDebris),
+            Material::GoldBlock => Some(Item::GoldBlock),
+            Material::NetheriteBlock => pickaxe.is_some_and(|t| t >= 3).then_some(Item::NetheriteBlock),
+            Material::BlackstoneBricks => Some(Item::BlackstoneBricks),
+            Material::GildedBlackstone => Some(Item::GildedBlackstone),
             Material::Cache
             | Material::Bedrock
             | Material::EndPortalFrame
@@ -424,7 +466,7 @@ impl Item {
     }
 
     /// Every item, for the creative catalogue and commands.
-    pub const ALL: [Item; 102] = [
+    pub const ALL: [Item; 115] = [
         Item::Dirt,
         Item::Cobblestone,
         Item::Stone,
@@ -443,8 +485,15 @@ impl Item {
         Item::Charcoal,
         Item::IronOre,
         Item::IronIngot,
+        Item::GoldOre,
+        Item::GoldIngot,
+        Item::GoldBlock,
         Item::Diamond,
         Item::Emerald,
+        Item::AncientDebris,
+        Item::NetheriteScrap,
+        Item::NetheriteIngot,
+        Item::NetheriteBlock,
         Item::Flint,
         Item::Gunpowder,
         Item::Quartz,
@@ -473,6 +522,8 @@ impl Item {
         Item::NetherBrick,
         Item::Basalt,
         Item::Blackstone,
+        Item::BlackstoneBricks,
+        Item::GildedBlackstone,
         Item::CrimsonStem,
         Item::WarpedStem,
         Item::WartBlock,
@@ -508,6 +559,10 @@ impl Item {
         Item::DiamondShovel,
         Item::DiamondAxe,
         Item::DiamondSword,
+        Item::NetheritePickaxe,
+        Item::NetheriteShovel,
+        Item::NetheriteAxe,
+        Item::NetheriteSword,
         Item::FlintAndSteel,
         Item::Bow,
         Item::Arrow,
@@ -547,6 +602,21 @@ impl Item {
             Item::RottenFlesh => Some((3.0, 0.0)),
             _ => None,
         }
+    }
+
+    /// Netherite does not burn in lava or fire.
+    pub fn fireproof(self) -> bool {
+        matches!(
+            self,
+            Item::AncientDebris
+                | Item::NetheriteScrap
+                | Item::NetheriteIngot
+                | Item::NetheriteBlock
+                | Item::NetheritePickaxe
+                | Item::NetheriteShovel
+                | Item::NetheriteAxe
+                | Item::NetheriteSword
+        )
     }
 
     pub fn prop(self) -> Option<PropKind> {
@@ -754,6 +824,27 @@ mod tests {
     fn ids_are_snake_case() {
         assert_eq!(Item::IronPickaxe.id(), "iron_pickaxe");
         assert_eq!(Item::Dirt.id(), "dirt");
+    }
+
+    #[test]
+    fn netherite_tools_beat_diamond_and_debris_wants_a_diamond_pickaxe() {
+        for (diamond, netherite) in [
+            (Item::DiamondPickaxe, Item::NetheritePickaxe),
+            (Item::DiamondShovel, Item::NetheriteShovel),
+            (Item::DiamondAxe, Item::NetheriteAxe),
+            (Item::DiamondSword, Item::NetheriteSword),
+        ] {
+            let (d, n) = (diamond.tool().unwrap(), netherite.tool().unwrap());
+            assert_eq!((d.kind, n.tier), (n.kind, 4));
+            assert!(n.speed > d.speed && n.durability > d.durability && n.damage > d.damage);
+        }
+        assert_eq!(Item::mined(Material::AncientDebris, Some(2)), None);
+        assert_eq!(Item::mined(Material::AncientDebris, Some(3)), Some(Item::AncientDebris));
+        assert_eq!(Item::mined(Material::GoldOre, Some(1)), None);
+        assert_eq!(Item::mined(Material::GoldOre, Some(2)), Some(Item::GoldOre));
+        assert_eq!(Item::mined(Material::NetherGoldOre, Some(0)), Some(Item::GoldOre));
+        assert_eq!(Item::mined(Material::NetherGoldOre, None), None);
+        assert!(Item::NetheriteIngot.fireproof() && !Item::GoldIngot.fireproof());
     }
 
     #[test]

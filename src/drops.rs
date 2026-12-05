@@ -203,8 +203,8 @@ fn fall(
             continue;
         }
         let at = transform.translation;
-        // Lava burns whatever falls in.
-        if terrain.is_lava(at) {
+        // Lava burns whatever falls in, except netherite.
+        if terrain.is_lava(at) && !drop.stack.item.fireproof() {
             commands.entity(entity).despawn();
             continue;
         }

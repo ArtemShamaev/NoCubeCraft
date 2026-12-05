@@ -20,8 +20,8 @@ use crate::{
     drops::Drop,
     explosions::Explode,
     hud::Toast,
-    items::{Item, PropKind},
-    net::{self, AvatarOf, Notice},
+    items::{Inventory, Item, PropKind, Stack},
+    net::{self, Avatar, AvatarOf, Notice},
     player::{self, Player},
     props::{Prop, TORCH_SAFE_RADIUS},
     rules::Rules,
@@ -75,6 +75,10 @@ const BLAZE_BALL_SPEED: f32 = 16.0;
 /// Angry pigmen tell others this close, and stay angry this long.
 const PIGMAN_ALERT: f32 = 16.0;
 const ANGER_SECS: f32 = 40.0;
+/// A piglin looks at the gold it was given this long before handing back something.
+const BARTER_SECS: f32 = 3.0;
+/// Piglins notice players this close.
+const PIGLIN_SIGHT: f32 = 24.0;
 /// Health per second lost in lava by those not born to it.
 const LAVA_BURN: f32 = 4.0;
 /// Below the surface by this much counts as a cave, where monsters come out by day too.
@@ -127,6 +131,8 @@ pub enum MobKind {
     Enderman,
     EnderDragon,
     Warden,
+    Piglin,
+    PiglinBrute,
 }
 
 /// What makes each kind of creature different.
@@ -194,6 +200,8 @@ pub enum OrderKind {
     /// Fed a bone; the roll decides if it takes.
     Tame(f32),
     Sit,
+    /// Handed a piglin a gold ingot.
+    Barter,
 }
 
 impl MapEntities for Order {
@@ -221,6 +229,12 @@ fn take_orders(
                 if mob.sitting { "Пёс сидит" } else { "Пёс идёт за вами" }
             }
             OrderKind::Sit => continue,
+            OrderKind::Barter => {
+                if mob.kind == MobKind::Piglin && mob.alive() && mob.barter.is_none() {
+                    mob.barter = Some(BARTER_SECS);
+                }
+                continue;
+            }
             OrderKind::Tame(roll) if mob.tame_with_bone(roll) => "Волк приручён! Теперь это ваш пёс",
             OrderKind::Tame(_) => "Волк не доверяет вам. Ещё кость?",
         };
@@ -232,10 +246,11 @@ impl MobKind {
     /// For the debug environment hooks; the console matches names itself.
     #[cfg(debug_assertions)]
     pub fn named(name: &str) -> Option<MobKind> {
-        MobKind::ALL.into_iter().find(|k| format!("{k:?}").eq_ignore_ascii_case(name))
+        let name = name.replace('_', "");
+        MobKind::ALL.into_iter().find(|k| format!("{k:?}").eq_ignore_ascii_case(&name))
     }
 
-    pub const ALL: [MobKind; 17] = [
+    pub const ALL: [MobKind; 19] = [
         MobKind::Sheep,
         MobKind::Zombie,
         MobKind::Cow,
@@ -253,6 +268,8 @@ impl MobKind {
         MobKind::Enderman,
         MobKind::EnderDragon,
         MobKind::Warden,
+        MobKind::Piglin,
+        MobKind::PiglinBrute,
     ];
 
     pub fn species(self) -> &'static Species {
@@ -512,6 +529,36 @@ impl MobKind {
                 flying: false,
                 fireproof: true,
             },
+            MobKind::Piglin => &Species {
+                health: 16.0,
+                radius: 0.4,
+                height: 1.9,
+                walk: 1.2,
+                run: 3.8,
+                damage: 4.0,
+                drops: &[(Item::GoldIngot, 0, 1)],
+                model: "models/mobs/piglin.glb",
+                clips: [0, 1, 2, 3, 4, 5],
+                scale: 1.0,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+            },
+            MobKind::PiglinBrute => &Species {
+                health: 50.0,
+                radius: 0.5,
+                height: 2.15,
+                walk: 1.1,
+                run: 3.4,
+                damage: 8.0,
+                drops: &[(Item::GoldBlock, 0, 1)],
+                model: "models/mobs/piglin_brute.glb",
+                clips: [0, 1, 2, 3, 4, 5],
+                scale: 1.0,
+                neutral: false,
+                flying: false,
+                fireproof: false,
+            },
         }
     }
 
@@ -548,6 +595,8 @@ pub struct Mob {
     pub fuse: Option<f32>,
     /// Seconds into a blaze's burst of fireballs.
     burst: Option<f32>,
+    /// Seconds a piglin has left of looking at the gold it was given.
+    pub barter: Option<f32>,
 }
 
 impl Mob {
@@ -567,6 +616,7 @@ impl Mob {
             angry: 0.0,
             fuse: None,
             burst: None,
+            barter: None,
         }
     }
 
@@ -829,7 +879,7 @@ fn spawn_mobs(
         _ if end => pick(&[Enderman]),
         _ if nether => pick(match terrain.nether_biome(xz.x, xz.z) {
             NetherBiome::Wastes => &[Pigman, Pigman, Ghast],
-            NetherBiome::CrimsonForest => &[Pigman, Pigman, Pigman],
+            NetherBiome::CrimsonForest => &[Pigman, Pigman, Piglin],
             NetherBiome::WarpedForest => &[Enderman],
             NetherBiome::SoulSandValley => &[Skeleton, Skeleton, Ghast],
             NetherBiome::BasaltDeltas => &[MagmaCube, MagmaCube, Ghast],
@@ -909,31 +959,41 @@ fn think(
     time: Res<Time>,
     time_of_day: Res<TimeOfDay>,
     terrain: Res<Terrain>,
-    (mut vitals, creative): (ResMut<Vitals>, Res<Creative>),
+    (mut vitals, creative, inventory): (ResMut<Vitals>, Res<Creative>, Res<Inventory>),
     mut mobs: Query<(Entity, &mut Mob, &mut Body, &mut Transform), Without<Player>>,
     mut player: Single<(&Transform, Option<&mut Body>), With<Player>>,
-    guests: Query<(&Transform, &AvatarOf), (Without<Player>, Without<Mob>)>,
+    guests: Query<(&Transform, &AvatarOf, &Avatar), (Without<Player>, Without<Mob>)>,
     mut villagers: Query<(Entity, &Transform, &mut Villager), (Without<Player>, Without<Mob>)>,
-    (mut shots, mut hurts, mut explode, mut sounds): (
+    (mut shots, mut hurts, mut explode, mut sounds, mut drops): (
         MessageWriter<Shoot>,
         MessageWriter<ToClients<Hurt>>,
         MessageWriter<Explode>,
         MessageWriter<PlaySound>,
+        MessageWriter<Drop>,
     ),
 ) {
     let dt = time.delta_secs();
     let (player_transform, player_body) = &mut *player;
     let target = player_transform.translation;
     let ready = player_body.is_some();
-    let mut prey: Vec<(Vec3, Prey)> = guests.iter().map(|(t, a)| (t.translation, Prey::Guest(a.0))).collect();
+    let mut prey: Vec<(Vec3, Prey)> = guests.iter().map(|(t, a, _)| (t.translation, Prey::Guest(a.0))).collect();
     if ready {
         prey.push((target, Prey::Host));
     }
     if creative.0 {
         prey.clear();
     }
+    // Piglins leave alone whoever holds out gold.
+    let gold = |who: Prey| match who {
+        Prey::Host => inventory.selected().is_some_and(|s| s.item == Item::GoldIngot),
+        Prey::Guest(client) => {
+            guests.iter().any(|(_, a, avatar)| a.0 == client && avatar.look.held == Some(Item::GoldIngot))
+        }
+        Prey::Villager(_) => false,
+    };
+    let greedy: Vec<(Vec3, Prey)> = prey.iter().copied().filter(|(_, who)| !gold(*who)).collect();
     let townsfolk: Vec<(Vec3, Prey)> = villagers.iter().map(|(e, t, _)| (t.translation, Prey::Villager(e))).collect();
-    let everyone: Vec<Vec3> = guests.iter().map(|(t, _)| t.translation).chain([target]).collect();
+    let everyone: Vec<Vec3> = guests.iter().map(|(t, ..)| t.translation).chain([target]).collect();
     let enemies: Vec<(Entity, Vec3)> = mobs
         .iter()
         .filter(|(_, m, ..)| m.alive() && m.hostile() && m.kind != MobKind::Warden)
@@ -957,12 +1017,15 @@ fn think(
             list.iter().copied().min_by(|a, b| a.0.distance(here).total_cmp(&b.0.distance(here)))
         };
         // Zombies go for villagers as well as players.
-        let nearest = match (closest(&prey), mob.kind == MobKind::Zombie) {
-            (p, true) => [p, closest(&townsfolk)]
+        let nearest = match (closest(&prey), mob.kind) {
+            (p, MobKind::Zombie) => [p, closest(&townsfolk)]
                 .into_iter()
                 .flatten()
                 .min_by(|a, b| a.0.distance(here).total_cmp(&b.0.distance(here))),
-            (p, false) => p,
+            // Until hurt, a piglin ignores anyone holding gold.
+            (p, MobKind::Piglin) if mob.angry > 0.0 => p,
+            (_, MobKind::Piglin) => closest(&greedy),
+            (p, _) => p,
         };
         let (to_player, who) = nearest.map_or((target - here, None), |(at, who)| (at - here, Some(who)));
         let alive = who.is_some();
@@ -998,6 +1061,22 @@ fn think(
         let seed = (entity.to_bits() as u32).wrapping_mul(2_654_435_761) ^ (time.elapsed_secs() * 10.0) as u32;
 
         let flat = to_player.with_y(0.0);
+        if let Some(left) = mob.barter {
+            // Looks at the gold, then hands back something.
+            body.wish = Vec3::ZERO;
+            body.jump = false;
+            turn_towards(&mut transform, flat, dt);
+            if left > dt {
+                mob.barter = Some(left - dt);
+            } else {
+                mob.barter = None;
+                let (item, count) = barter_loot(seed);
+                let toss = flat.normalize_or_zero() * 2.5 + Vec3::Y * 3.0;
+                let at = here + Vec3::Y * 1.1;
+                drops.write(Drop { stack: Stack::new(item, count), at, velocity: toss, delay: 0.5 });
+            }
+            continue;
+        }
         let mut wish = mob.heading;
         if mob.tame {
             wish = Vec3::ZERO;
@@ -1034,7 +1113,7 @@ fn think(
                 wander(&mut mob, seed);
                 wish = mob.heading;
             }
-        } else if alive && to_player.length() < SIGHT {
+        } else if alive && to_player.length() < sight(mob.kind) {
             let toward = flat.normalize_or_zero();
             let distance = flat.length();
             let chest = here + to_player + Vec3::Y * player::HEIGHT * 0.6;
@@ -1216,12 +1295,8 @@ fn think(
         }
         body.wish = wish;
         // Monsters keep their eyes on the player, archers above all.
-        let facing = if mob.hostile() && alive && to_player.length() < SIGHT { flat } else { wish };
-        if facing.length() > 0.1 {
-            let yaw = (-facing.x).atan2(-facing.z);
-            let target = Quat::from_rotation_y(yaw);
-            transform.rotation = transform.rotation.slerp(target, 1.0 - (-8.0 * dt).exp());
-        }
+        let facing = if mob.hostile() && alive && to_player.length() < sight(mob.kind) { flat } else { wish };
+        turn_towards(&mut transform, facing, dt);
     }
 
     for (prey, damage, from) in bites {
@@ -1234,6 +1309,51 @@ fn think(
             v.hurt(damage);
         }
     }
+}
+
+fn sight(kind: MobKind) -> f32 {
+    if matches!(kind, MobKind::Piglin | MobKind::PiglinBrute) { PIGLIN_SIGHT } else { SIGHT }
+}
+
+/// Swings a creature round to face `dir` (ignored when nearly zero).
+fn turn_towards(transform: &mut Transform, dir: Vec3, dt: f32) {
+    if dir.length() > 0.1 {
+        let target = Quat::from_rotation_y((-dir.x).atan2(-dir.z));
+        transform.rotation = transform.rotation.slerp(target, 1.0 - (-8.0 * dt).exp());
+    }
+}
+
+/// What a piglin hands over for gold: item, fewest, most, and how often relative to the rest.
+const BARTER: [(Item, u32, u32, u32); 12] = [
+    (Item::Obsidian, 1, 3, 12),
+    (Item::EnderPearl, 1, 2, 10),
+    (Item::Quartz, 3, 8, 15),
+    (Item::SoulSand, 4, 8, 15),
+    (Item::Thread, 4, 10, 15),
+    (Item::Flint, 3, 6, 14),
+    (Item::Gravel, 6, 12, 14),
+    (Item::Blackstone, 6, 12, 14),
+    (Item::Glowstone, 2, 5, 5),
+    (Item::MagmaCream, 1, 2, 4),
+    (Item::IronIngot, 1, 3, 3),
+    (Item::Arrow, 4, 10, 4),
+];
+
+fn barter_loot(seed: u32) -> (Item, u32) {
+    let total: u32 = BARTER.iter().map(|b| b.3).sum();
+    let mut roll = (rand01(seed ^ 0xba17) * total as f32) as u32;
+    let (item, least, most, _) = BARTER
+        .iter()
+        .copied()
+        .find(|b| match roll.checked_sub(b.3) {
+            Some(rest) => {
+                roll = rest;
+                false
+            }
+            None => true,
+        })
+        .unwrap_or(BARTER[0]);
+    (item, (least + (rand01(seed ^ 0xc0de) * (most - least + 1) as f32) as u32).min(most))
 }
 
 /// Starts the death animation (and gives loot), then removes the body once it has played.

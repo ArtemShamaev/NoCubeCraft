@@ -38,6 +38,8 @@ const REPEAT_SECS: f32 = 0.22;
 const SEED_CHANCE: f32 = 0.02;
 const STICK_CHANCE: f32 = 0.03;
 const FLINT_CHANCE: f32 = 0.1;
+/// Chance that gilded blackstone gives gold instead of itself.
+const GILDED_GOLD_CHANCE: f32 = 0.3;
 /// Seconds of chewing before food is eaten.
 const EAT_SECS: f32 = 1.6;
 /// Uses of flint and steel before it wears out.
@@ -165,6 +167,11 @@ fn dig_seconds(material: Material) -> f32 {
         Material::SculkSensor | Material::SculkShrieker => 0.02,
         Material::Netherrack | Material::CrimsonNylium | Material::WarpedNylium => 0.025,
         Material::QuartzOre => 0.08,
+        Material::NetherGoldOre => 0.05,
+        Material::GoldOre | Material::GildedBlackstone => 0.15,
+        Material::GoldBlock | Material::BlackstoneBricks => 0.18,
+        Material::AncientDebris => 0.5,
+        Material::NetheriteBlock => 0.9,
         Material::Magma => 0.06,
         Material::NetherBrick | Material::EndStone => 0.12,
         Material::Basalt | Material::Blackstone | Material::Purpur | Material::EndStoneBricks => 0.15,
@@ -220,7 +227,14 @@ fn tool_for(material: Material) -> ToolKind {
         | Material::Deepslate
         | Material::DeepslateBricks
         | Material::DeepslateTiles
-        | Material::ReinforcedDeepslate => ToolKind::Pickaxe,
+        | Material::ReinforcedDeepslate
+        | Material::GoldOre
+        | Material::NetherGoldOre
+        | Material::GoldBlock
+        | Material::AncientDebris
+        | Material::NetheriteBlock
+        | Material::BlackstoneBricks
+        | Material::GildedBlackstone => ToolKind::Pickaxe,
         Material::Wood
         | Material::Planks
         | Material::Leaves
@@ -434,11 +448,19 @@ fn dig(
         let roll = chance(*cell);
         match Item::mined(block.material, pickaxe) {
             Some(Item::Gravel) if roll < FLINT_CHANCE => add(Item::Flint),
+            Some(Item::GildedBlackstone) if roll < GILDED_GOLD_CHANCE => add(Item::GoldIngot),
             Some(item) => add(item),
             None => {
                 if matches!(
                     block.material,
-                    Material::IronOre | Material::DiamondOre | Material::EmeraldOre | Material::Obsidian
+                    Material::IronOre
+                        | Material::GoldOre
+                        | Material::NetherGoldOre
+                        | Material::DiamondOre
+                        | Material::EmeraldOre
+                        | Material::Obsidian
+                        | Material::AncientDebris
+                        | Material::NetheriteBlock
                 ) {
                     lost_ore = Some(block.material);
                 }
@@ -462,6 +484,11 @@ fn dig(
     match lost_ore {
         Some(Material::IronOre) => toast.show("Железо добывается каменной киркой или лучше".into()),
         Some(Material::Obsidian) => toast.show("Обсидиан добывается только алмазной киркой".into()),
+        Some(Material::AncientDebris | Material::NetheriteBlock) => {
+            toast.show("Древние обломки и незерит добываются только алмазной киркой".into())
+        }
+        Some(Material::GoldOre) => toast.show("Золото добывается железной киркой или лучше".into()),
+        Some(Material::NetherGoldOre) => toast.show("Золото Незера добывается киркой".into()),
         Some(_) => toast.show("Алмазы и изумруды добываются железной киркой или лучше".into()),
         None => {}
     }
@@ -635,6 +662,18 @@ fn secondary(
         {
             if mob.tame {
                 uses.orders.write(Order { mob: entity, order: OrderKind::Sit });
+                return;
+            }
+            if mob.kind == MobKind::Piglin
+                && mob.alive()
+                && mob.barter.is_none()
+                && mob.angry <= 0.0
+                && selected.is_some_and(|s| s.item == Item::GoldIngot)
+            {
+                if !creative.0 {
+                    inventory.consume_selected(1);
+                }
+                uses.orders.write(Order { mob: entity, order: OrderKind::Barter });
                 return;
             }
             if mob.kind == MobKind::Wolf && mob.alive() && selected.is_some_and(|s| s.item == Item::Bone) {

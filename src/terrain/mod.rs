@@ -1,4 +1,5 @@
 mod ancient_city;
+mod bastion;
 mod blocks;
 mod deep;
 mod decor;
@@ -28,6 +29,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
 
+pub use bastion::Bastion;
 pub use blocks::{Block, CELL, Material, Shape};
 pub use fortress::Fortress;
 use generator::TREE_HEIGHT;
@@ -231,6 +233,11 @@ impl Terrain {
     /// Nether fortresses that may reach into the area between `lo` and `hi`.
     pub fn fortresses_near(&self, lo: Vec2, hi: Vec2) -> Vec<std::sync::Arc<Fortress>> {
         self.store.generator().nether.fortresses_near(lo, hi)
+    }
+
+    /// Nether bastions that may reach into the area between `lo` and `hi`.
+    pub fn bastions_near(&self, lo: Vec2, hi: Vec2) -> Vec<std::sync::Arc<Bastion>> {
+        self.store.generator().nether.bastions_near(lo, hi)
     }
 
     /// The End's islands and cities.

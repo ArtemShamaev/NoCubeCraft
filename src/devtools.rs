@@ -15,6 +15,7 @@
 //! `NOCUBECRAFT_GLIDE=1` puts elytra and a booster on the player and sets them gliding along the
 //! view (with `NOCUBECRAFT_BOOST=1` the booster burns too), and `NOCUBECRAFT_AVATAR="glide boost"`
 //! shows another player ahead, wearing elytra (`glide` spreads them, `boost` lights the flame).
+//! `NOCUBECRAFT_LIGHT=1` hangs a torch's light at the camera (for caves).
 //! `NOCUBECRAFT_COMMANDS="fill ~ ~ ~ ~3 ~3 ~3 stone; tp ~ ~10 ~"` runs console commands.
 
 use bevy::{
@@ -119,6 +120,10 @@ fn place(
             player.yaw = n[3].to_radians();
             player.pitch = n[4].to_radians();
         }
+    }
+    // A torch-like light at the camera, for looking into caves and dungeons.
+    if var("NOCUBECRAFT_LIGHT").is_some() {
+        commands.spawn((crate::props::torch_light(), Transform::from_translation(transform.translation + Vec3::Y * 0.5)));
     }
     if let (Some(t), Some(mut time_of_day)) = (var("NOCUBECRAFT_TIME").and_then(|t| t.parse().ok()), time_of_day) {
         time_of_day.0 = t;

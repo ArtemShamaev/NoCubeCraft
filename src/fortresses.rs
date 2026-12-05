@@ -1,7 +1,7 @@
 //! Nether fortresses come to life when a player first comes near: chests are stocked, nether
-//! wart is planted on the soul sand, and guards appear. Blazes keep gathering on the platforms
-//! and wither skeletons in the halls for as long as someone is about. The walls themselves are
-//! part of the generated world (see `terrain::fortress`).
+//! wart is planted on the soul sand, and wither skeletons stand guard in the halls for as long
+//! as someone is about. Blazes come from the spawners on the platforms (see `spawners`). The
+//! walls themselves are part of the generated world (see `terrain::fortress`).
 
 use bevy::prelude::*;
 
@@ -21,13 +21,12 @@ use crate::{
 const FOUND_RADIUS: f32 = 90.0;
 /// Fortress ids are kept among the villages' in the save, set apart by this mask.
 const ID_MASK: u32 = 0xf0f0_f0f0;
-/// How often the platforms and halls are checked for guards.
+/// How often the halls are checked for guards.
 const GUARD_SECS: f32 = 6.0;
-/// Blazes per platform and wither skeletons per post, and the most of each in the world.
-const BLAZES_PER_PLATFORM: usize = 2;
+/// Wither skeletons per post, and the most in the world.
 const WITHERS_PER_POST: usize = 1;
 const MOB_CAP: usize = 8;
-/// A spawner stays quiet while a player is this close, or none is this far.
+/// A post stays quiet while a player is this close, or none is this far.
 const SPAWN_NEAR: f32 = 10.0;
 const SPAWN_FAR: f32 = 60.0;
 
@@ -121,7 +120,7 @@ pub fn stock(seed: u32, table: &[(Item, u32, u32, f32)]) -> ChestState {
     chest
 }
 
-/// Blazes gather on the platforms, wither skeletons stand in the halls and corridors.
+/// Wither skeletons stand in the halls and corridors.
 fn guard(
     mut commands: Commands,
     time: Res<Time>,
@@ -137,8 +136,7 @@ fn guard(
     *since = 0.0;
     let around: Vec<Vec3> = players.iter().map(|t| t.translation).collect();
     let seed = (time.elapsed_secs() * 100.0) as u32;
-    let count = |kind: MobKind| mobs.iter().filter(|(m, _)| m.kind == kind && m.alive()).count();
-    let (mut blazes, mut withers) = (count(MobKind::Blaze), count(MobKind::WitherSkeleton));
+    let mut withers = mobs.iter().filter(|(m, _)| m.kind == MobKind::WitherSkeleton && m.alive()).count();
     for fortress in near_players(&terrain, &around, FOUND_RADIUS) {
         let mut post = |at: Vec3, kind: MobKind, most: usize, radius: f32, total: &mut usize, lift: f32| {
             let nearest = around.iter().map(|p| p.distance(at)).fold(f32::MAX, f32::min);
@@ -154,9 +152,6 @@ fn guard(
                 *total += 1;
             }
         };
-        for &at in &fortress.spawners {
-            post(at + Vec3::Y * 0.5, MobKind::Blaze, BLAZES_PER_PLATFORM, 14.0, &mut blazes, 1.0);
-        }
         for &at in &fortress.guards {
             post(at, MobKind::WitherSkeleton, WITHERS_PER_POST, 10.0, &mut withers, 0.1);
         }

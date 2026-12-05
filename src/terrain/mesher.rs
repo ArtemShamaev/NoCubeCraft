@@ -64,6 +64,8 @@ fn base_tint(material: Material, glued: bool) -> [f32; 3] {
         Material::NetheriteBlock => [0.55, 0.5, 0.55],
         Material::BlackstoneBricks => [0.5, 0.42, 0.62],
         Material::GildedBlackstone => [0.4, 0.36, 0.55],
+        Material::MossyCobblestone => [0.45, 0.8, 0.5],
+        Material::Spawner => [0.25, 0.27, 0.33],
         _ => [1.0; 3],
     };
     if glued { [r * 0.8, g * 1.25, b * 0.7] } else { [r, g, b] }
@@ -79,7 +81,7 @@ pub struct ChunkMesh {
     /// the shader lights with this, so terraces of small blocks read as gentle slopes.
     pub smooth: Vec<[f32; 3]>,
     /// Texture layer, and a surface code: 0 plain, 1 coal, 2 iron, 3 diamond, 4 glowstone,
-    /// 5 emerald, 6 magma (dim glow), 7 quartz, 8 gold, 9 ancient debris, 10 gilded blackstone, -1 skirt.
+    /// 5 emerald, 6 magma (dim glow), 7 quartz, 8 gold, 9 ancient debris, 10 gilded blackstone, 11 spawner cage, -1 skirt.
     pub ore: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
@@ -311,6 +313,7 @@ fn ore_weights(material: Material) -> [f32; 2] {
         Material::GoldOre | Material::NetherGoldOre => 8.0,
         Material::GildedBlackstone => 10.0,
         Material::AncientDebris => 9.0,
+        Material::Spawner => 11.0,
         Material::Shroomlight => 4.0,
         _ => 0.0,
     };

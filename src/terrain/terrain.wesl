@@ -138,11 +138,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Magma glows dimly, brighter in its cracks.
         let fleck = noise(p * 6.0);
         pbr_input.material.emissive = vec4(MAGMA_GLOW * (0.12 + 0.7 * step(0.55, fleck)), 0.0);
-    } else if code > 9.5 {
+    } else if code > 9.5 && code < 10.5 {
         // Gilded blackstone: thin gold specks in dark stone, finer than ore flecks.
         let speck = step(0.74, noise(p * 14.0)) * step(0.45, noise(p * 3.0 + 7.0));
         color = mix(color, GOLD, speck * 0.9);
         pbr_input.material.emissive = vec4(GOLD * 0.3 * speck, 0.0);
+    } else if code > 10.5 {
+        // A spawner: dark iron bars round half-metre windows, with embers glowing inside.
+        let g = fract(uv * TEXTURE_SPAN * 2.0);
+        let edge = min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y));
+        let bar = 1.0 - smoothstep(0.15, 0.19, edge);
+        let fleck = noise(p * 7.0);
+        let ember = (1.0 - bar) * (0.02 + 0.14 * step(0.55, fleck));
+        color = mix(color * 0.03, color * 1.6, bar);
+        pbr_input.material.emissive = vec4(vec3(1.2, 0.42, 0.12) * ember, 0.0);
+        pbr_input.material.metallic = bar;
     } else if code > 0.5 {
         let fleck = step(0.6, noise(p * 6.0));
         var ore = select(select(select(select(COAL, IRON, code > 1.5), DIAMOND, code > 2.5), EMERALD, code > 4.5), QUARTZ, code > 6.5);

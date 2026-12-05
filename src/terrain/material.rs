@@ -95,5 +95,7 @@ pub fn albedo(material: Material) -> [f32; 3] {
         Material::NetheriteBlock => [0.035, 0.03, 0.033],
         Material::BlackstoneBricks => [0.035, 0.03, 0.042],
         Material::GildedBlackstone => [0.03, 0.026, 0.037],
+        Material::MossyCobblestone => [0.07, 0.1, 0.06],
+        Material::Spawner => [0.02, 0.02, 0.03],
     }
 }

@@ -84,7 +84,8 @@ pub fn layer(material: Material) -> u32 {
         | Material::NetherGoldOre
         | Material::AncientDebris
         | Material::NetheriteBlock
-        | Material::GildedBlackstone => 2,
+        | Material::GildedBlackstone
+        | Material::Spawner => 2,
         Material::Sand
         | Material::GoldBlock
         | Material::SoulSand
@@ -104,7 +105,7 @@ pub fn layer(material: Material) -> u32 {
         | Material::DeepslateTiles
         | Material::BlackstoneBricks => 8,
         Material::Sandstone => SANDSTONE_LAYER,
-        Material::Gravel | Material::Cobblestone => 10,
+        Material::Gravel | Material::Cobblestone | Material::MossyCobblestone => 10,
         Material::Clay => 11,
         Material::Ice => 12,
         Material::Cactus => 13,

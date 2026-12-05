@@ -187,7 +187,13 @@ fn dig_seconds(material: Material) -> f32 {
         | Material::CrimsonStem
         | Material::WarpedStem => 0.04,
         Material::Activator => 0.08,
-        Material::Stone | Material::Cobblestone | Material::Bricks | Material::CoalOre | Material::IronOre => 0.12,
+        Material::Stone
+        | Material::Cobblestone
+        | Material::MossyCobblestone
+        | Material::Bricks
+        | Material::CoalOre
+        | Material::IronOre => 0.12,
+        Material::Spawner => 0.2,
         Material::DiamondOre | Material::EmeraldOre => 0.2,
         Material::Obsidian => 1.1,
         // Never dug: see `primary`.
@@ -212,6 +218,8 @@ fn tool_for(material: Material) -> ToolKind {
         | Material::Obsidian
         | Material::Bedrock
         | Material::Cobblestone
+        | Material::MossyCobblestone
+        | Material::Spawner
         | Material::EmeraldOre
         | Material::NetherBrick
         | Material::QuartzOre

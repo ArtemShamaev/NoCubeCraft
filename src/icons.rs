@@ -164,6 +164,22 @@ fn paint(c: &mut Canvas, item: Item) {
                 c.shape(|p| (p.distance(Vec2::new(x, y)) - r).abs() - 0.012, [0.3, 0.3, 0.32]);
             }
         }
+        Item::MossyCobblestone => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.34), 0.04), [0.4, 0.5, 0.4]);
+            for (x, y, r) in [(0.36, 0.36, 0.1), (0.62, 0.4, 0.11), (0.42, 0.64, 0.12), (0.66, 0.66, 0.08)] {
+                c.shape(|p| (p.distance(Vec2::new(x, y)) - r).abs() - 0.012, [0.2, 0.3, 0.2]);
+            }
+            c.speckle([0.25, 0.55, 0.2], 0.7);
+        }
+        Item::Spawner => {
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.34), 0.04), [0.1, 0.1, 0.13]);
+            c.shape(|p| rounded_box(p, Vec2::splat(0.5), Vec2::splat(0.2), 0.02), [0.02, 0.01, 0.02]);
+            for i in [0.28, 0.5, 0.72] {
+                c.shape(|p| segment(p, Vec2::new(i, 0.17), Vec2::new(i, 0.83)) - 0.025, [0.3, 0.32, 0.38]);
+                c.shape(|p| segment(p, Vec2::new(0.17, i), Vec2::new(0.83, i)) - 0.025, [0.3, 0.32, 0.38]);
+            }
+            c.shape(|p| p.distance(Vec2::splat(0.5)) - 0.06, [1.0, 0.45, 0.12]);
+        }
         Item::Emerald => {
             c.shape(|p| ((p - Vec2::splat(0.5)).abs() / Vec2::new(0.2, 0.3)).element_sum() - 1.0, [0.15, 0.8, 0.35]);
             c.shape(

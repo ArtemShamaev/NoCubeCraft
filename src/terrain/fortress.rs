@@ -34,7 +34,7 @@ pub enum PieceKind {
     Corridor,
     /// Walled room.
     Hall,
-    /// Open platform with a pedestal where blazes gather.
+    /// Open platform with a blaze spawner on a pedestal.
     Platform,
 }
 
@@ -124,7 +124,7 @@ impl Piece {
                         _ => 0.0,
                     }
                 } else if !hall && ring < 0.5 {
-                    1.5
+                    1.0
                 } else if !hall && ring < 1.5 {
                     0.5
                 } else {
@@ -143,6 +143,15 @@ impl Piece {
                     || (on_x0 && door(2, rel.y))
                     || (on_z0 && door(3, rel.x));
                 if !hall {
+                    // The blaze spawner sits on its pedestal, fenced in by four posts.
+                    let (dx, dz) = ((rel.x - centre).abs(), (rel.y - centre).abs());
+                    let fence = (1.0..1.5).contains(&dx) && (1.0..1.5).contains(&dz) && (0.5..1.75).contains(&dy);
+                    if ring < 0.5 && (1.0..2.0).contains(&dy) {
+                        return Some(Block::solid(Material::Spawner));
+                    }
+                    if fence {
+                        return brick;
+                    }
                     let rail = rel.x < 0.25 || rel.x >= s - 0.25 || rel.y < 0.25 || rel.y >= s - 0.25;
                     let post = (rel.x < 0.5 || rel.x >= s - 0.5) && (rel.y < 0.5 || rel.y >= s - 0.5);
                     let gap = (rel.x < 0.25 && door(2, rel.y))
@@ -187,7 +196,7 @@ pub struct Fortress {
     pub chests: Vec<Vec3>,
     /// Where nether wart is planted, on soul sand.
     pub warts: Vec<Vec3>,
-    /// Pedestals where blazes gather, just above them.
+    /// The middles of the blaze spawners on the platforms' pedestals.
     pub spawners: Vec<Vec3>,
     /// Places for wither skeletons to stand guard.
     pub guards: Vec<Vec3>,
@@ -444,5 +453,23 @@ mod tests {
             let one = n.sample(min + cell.as_vec3() * 0.25, 0.25, 1);
             assert_eq!(one[0], *expected, "cell {cell}");
         }
+    }
+
+    #[test]
+    fn every_platform_has_a_blaze_spawner_on_its_pedestal() {
+        let n = Nether::new(1337);
+        let mut platforms = 0;
+        for f in (-6..6).flat_map(|x| (-6..6).map(move |z| IVec2::new(x, z))).filter_map(|r| n.fortress(r)) {
+            let count = f.pieces.iter().filter(|p| p.kind == PieceKind::Platform).count();
+            assert_eq!(count, f.spawners.len());
+            platforms += count;
+            for s in &f.spawners {
+                let cell = n.sample(*s - Vec3::splat(0.125), 0.25, 1)[0];
+                assert_eq!(cell.material, Material::Spawner, "{s}");
+                let below = n.sample(*s - Vec3::new(0.125, 0.875, 0.125), 0.25, 1)[0];
+                assert_eq!(below.material, Material::NetherBrick);
+            }
+        }
+        assert!(platforms > 0, "some fortress has a platform");
     }
 }

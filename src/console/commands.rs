@@ -35,9 +35,9 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("time", "time set day|noon|night|midnight|0..1 · time add <0..1> · time stop|run"),
     (
         "tp",
-        "tp <x> <y> <z> (можно ~ и ~5) · tp spawn|end|nether|overworld|village|ruins|stronghold|fortress|bastion|ancient_city|end_city",
+        "tp <x> <y> <z> (можно ~ и ~5) · tp spawn|end|nether|overworld|village|ruins|dungeon|stronghold|fortress|bastion|ancient_city|end_city",
     ),
-    ("locate", "locate [village|ruins|stronghold|fortress|bastion|ancient_city|end_city] — где ближайшее место"),
+    ("locate", "locate [village|ruins|dungeon|stronghold|fortress|bastion|ancient_city|end_city] — где ближайшее место"),
     ("summon", "summon <моб> [кол-во, до 50]"),
     ("kill", "kill · kill mobs (враги в 128 м) · kill all (все в 128 м) · kill <моб>"),
     ("heal", "heal — полное здоровье"),
@@ -52,9 +52,9 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("fill", "fill <x1> <y1> <z1> <x2> <y2> <z2> <материал|air> — до 32768 м³"),
 ];
 /// What `locate` and `tp` can look for besides coordinates. A new place goes in here too.
-pub const LOCATE: &[&str] = &["village", "ruins", "stronghold", "fortress", "bastion", "ancient_city", "end_city"];
+pub const LOCATE: &[&str] = &["village", "ruins", "dungeon", "stronghold", "fortress", "bastion", "ancient_city", "end_city"];
 pub const PLACES: &[&str] =
-    &["spawn", "end", "nether", "overworld", "village", "ruins", "stronghold", "fortress", "bastion", "ancient_city", "end_city"];
+    &["spawn", "end", "nether", "overworld", "village", "ruins", "dungeon", "stronghold", "fortress", "bastion", "ancient_city", "end_city"];
 const ALIASES: &[(&str, &str)] = &[("gm", "gamemode"), ("помощь", "help"), ("найти", "locate")];
 /// Most creatures a single `summon` makes.
 const MAX_SUMMON: u32 = 50;
@@ -277,6 +277,13 @@ fn execute(line: &str, w: &mut World) -> String {
                 None => "Поблизости руин нет".into(),
             }
         }
+        ["tp", "dungeon" | "подземелье"] => {
+            let at = w.player.1.translation;
+            match w.terrain.nearest_dungeon(at) {
+                Some(p) => teleport(w, p + Vec3::Y * 0.3),
+                None => "Поблизости подземелий нет".into(),
+            }
+        }
         ["tp", x, y, z] => match parse::point(&[x, y, z], w.player.1.translation) {
             Some(to) => teleport(w, to),
             None => "tp <x> <y> <z>, можно ~ и ~5".into(),
@@ -448,6 +455,13 @@ fn execute(line: &str, w: &mut World) -> String {
                     format!("Бастион: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y + 1.0, p.z, p.xz().distance(at.xz()))
                 }
                 None => "Поблизости бастионов нет".into(),
+            }
+        }
+        ["locate" | "найти", "dungeon" | "подземелье"] => {
+            let at = w.player.1.translation;
+            match w.terrain.nearest_dungeon(at) {
+                Some(p) => format!("Подземелье: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y, p.z, p.distance(at)),
+                None => "Поблизости подземелий нет".into(),
             }
         }
         ["locate" | "найти", "ancient_city" | "город"] => {

@@ -128,6 +128,8 @@ pub enum Item {
     BlackstoneBricks,
     GildedBlackstone,
     ShulkerShell,
+    MossyCobblestone,
+    Spawner,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -297,6 +299,8 @@ impl Item {
             Item::BlackstoneBricks => "Чёрные кирпичи",
             Item::GildedBlackstone => "Позолоченный чёрный камень",
             Item::ShulkerShell => "Панцирь шалкера",
+            Item::MossyCobblestone => "Замшелый булыжник",
+            Item::Spawner => "Спавнер",
         }
     }
 
@@ -400,6 +404,8 @@ impl Item {
             Item::NetheriteBlock => Some(Material::NetheriteBlock),
             Item::BlackstoneBricks => Some(Material::BlackstoneBricks),
             Item::GildedBlackstone => Some(Material::GildedBlackstone),
+            Item::MossyCobblestone => Some(Material::MossyCobblestone),
+            Item::Spawner => Some(Material::Spawner),
             _ => None,
         }
     }
@@ -459,7 +465,9 @@ impl Item {
             Material::NetheriteBlock => pickaxe.is_some_and(|t| t >= 3).then_some(Item::NetheriteBlock),
             Material::BlackstoneBricks => Some(Item::BlackstoneBricks),
             Material::GildedBlackstone => Some(Item::GildedBlackstone),
+            Material::MossyCobblestone => Some(Item::MossyCobblestone),
             Material::Cache
+            | Material::Spawner
             | Material::Bedrock
             | Material::EndPortalFrame
             | Material::EndPortalFrameEye
@@ -468,7 +476,7 @@ impl Item {
     }
 
     /// Every item, for the creative catalogue and commands.
-    pub const ALL: [Item; 116] = [
+    pub const ALL: [Item; 118] = [
         Item::Dirt,
         Item::Cobblestone,
         Item::Stone,
@@ -543,6 +551,8 @@ impl Item {
         Item::Sculk,
         Item::SculkSensor,
         Item::SculkShrieker,
+        Item::MossyCobblestone,
+        Item::Spawner,
         Item::Tnt,
         Item::Torch,
         Item::Bed,

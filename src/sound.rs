@@ -332,6 +332,8 @@ fn footsteps(
             | Material::DiamondOre
             | Material::EmeraldOre
             | Material::Cobblestone
+            | Material::MossyCobblestone
+            | Material::Spawner
             | Material::Netherrack
             | Material::Obsidian
             | Material::Bedrock

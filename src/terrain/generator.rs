@@ -257,6 +257,7 @@ impl Generator {
         self.build_villages(&mut out, min, cell, n);
         self.build_ancient_cities(&mut out, min, cell, n);
         self.build_strongholds(&mut out, min, cell, n);
+        self.build_dungeons(&mut out, min, cell, n, detail);
         out
     }
 

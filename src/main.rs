@@ -45,6 +45,7 @@ mod settings;
 mod shulkers;
 mod sky;
 mod sound;
+mod spawners;
 mod survival;
 mod terrain;
 mod trade;
@@ -166,7 +167,8 @@ fn main() {
             ender::EnderPlugin,
             dragon::DragonPlugin,
             shulkers::ShulkersPlugin,
-        ));
+        ))
+        .add_plugins(spawners::SpawnersPlugin);
     #[cfg(debug_assertions)]
     app.add_plugins(devtools::DevtoolsPlugin);
     app.run();

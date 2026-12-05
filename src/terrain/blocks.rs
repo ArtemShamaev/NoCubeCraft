@@ -117,10 +117,14 @@ pub enum Material {
     BlackstoneBricks,
     /// Blackstone with flecks of gold.
     GildedBlackstone,
+    /// Cobblestone grown over with moss, the walls of dungeons.
+    MossyCobblestone,
+    /// A dark iron cage that breeds monsters; digging it out gives nothing.
+    Spawner,
 }
 
 impl Material {
-    pub const ALL: [Material; 59] = [
+    pub const ALL: [Material; 61] = [
         Material::Air,
         Material::Grass,
         Material::Dirt,
@@ -180,6 +184,8 @@ impl Material {
         Material::NetheriteBlock,
         Material::BlackstoneBricks,
         Material::GildedBlackstone,
+        Material::MossyCobblestone,
+        Material::Spawner,
     ];
 
     pub fn from_u8(value: u8) -> Option<Material> {
@@ -464,6 +470,7 @@ mod tests {
         assert_eq!(Material::NetherBrick as u8, 28);
         assert_eq!(Material::ReinforcedDeepslate as u8, 51);
         assert_eq!(Material::GildedBlackstone as u8, 58);
+        assert_eq!(Material::Spawner as u8, 60);
     }
 
     #[test]

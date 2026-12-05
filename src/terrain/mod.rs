@@ -3,6 +3,7 @@ mod bastion;
 mod blocks;
 mod deep;
 mod decor;
+mod dungeon;
 mod fortress;
 mod end;
 mod end_city;
@@ -31,6 +32,7 @@ use bevy::{
 
 pub use bastion::Bastion;
 pub use blocks::{Block, CELL, Material, Shape};
+pub use dungeon::{Brood, Dungeon};
 pub use fortress::Fortress;
 use generator::TREE_HEIGHT;
 pub use generator::{BEDROCK_Y, Biome, TREE_REACH};
@@ -312,6 +314,57 @@ impl Terrain {
     /// The closest ruin to a point: what it is and the middle of its floor.
     pub fn nearest_ruin(&self, p: Vec3) -> Option<(&'static str, Vec3)> {
         self.store.generator().nearest_structure(p)
+    }
+
+    /// Dungeons whose rooms may reach into the area between `lo` and `hi`.
+    pub fn dungeons_near(&self, lo: Vec2, hi: Vec2) -> Vec<Dungeon> {
+        self.store.generator().dungeons_near(lo, hi)
+    }
+
+    /// The floor spot of the dungeon nearest to a point.
+    pub fn nearest_dungeon(&self, p: Vec3) -> Option<Vec3> {
+        self.store.generator().nearest_dungeon(p)
+    }
+
+    /// Generated spawners (middle of the cube, brood) in the area between `lo` and `hi`, in the
+    /// Nether's fortresses or the overworld's dungeons. They may since have been dug out.
+    pub fn spawners_near(&self, nether: bool, lo: Vec2, hi: Vec2) -> Vec<(Vec3, Brood)> {
+        if nether {
+            let spawners = |f: std::sync::Arc<Fortress>| f.spawners.iter().map(|s| (*s, Brood::Blaze)).collect::<Vec<_>>();
+            return self.fortresses_near(lo, hi).into_iter().flat_map(spawners).collect();
+        }
+        self.dungeons_near(lo, hi).into_iter().map(|d| (d.spawner, d.brood)).collect()
+    }
+
+    /// Metre blocks holding spawner cells within `radius` of `center`, among the edited chunks:
+    /// what players placed, and generated ones in chunks they have changed. Dug-out chunks only.
+    pub fn edited_spawners(&self, center: Vec3, radius: f32) -> Vec<IVec3> {
+        let lo = ((center - radius) / CELL).floor().as_ivec3();
+        let hi = ((center + radius) / CELL).floor().as_ivec3();
+        let (clo, chi) = (chunk_of(lo), chunk_of(hi));
+        let mut found: Vec<IVec3> = Vec::new();
+        for cz in clo.z..=chi.z {
+            for cy in clo.y..=chi.y {
+                for cx in clo.x..=chi.x {
+                    let chunk = IVec3::new(cx, cy, cz);
+                    let Some(blocks) = self.store.edited(chunk) else { continue };
+                    let base = chunk * blocks::CHUNK_CELLS;
+                    for (i, block) in blocks.iter().enumerate() {
+                        if block.material != Material::Spawner {
+                            continue;
+                        }
+                        let i = i as i32;
+                        let cell = base + IVec3::new(i % blocks::CHUNK_CELLS, i / blocks::CHUNK_CELLS % blocks::CHUNK_CELLS, i / (blocks::CHUNK_CELLS * blocks::CHUNK_CELLS));
+                        let at = (cell.as_vec3() + 0.5) * CELL;
+                        let metre = at.floor().as_ivec3();
+                        if at.distance(center) <= radius && !found.contains(&metre) {
+                            found.push(metre);
+                        }
+                    }
+                }
+            }
+        }
+        found
     }
 
     /// A dry spot near the world origin, standing on the ground.

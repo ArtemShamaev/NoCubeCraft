@@ -8,6 +8,7 @@ use crate::{
     drops::Drop,
     items::Inventory,
     player::{Player, Spawning},
+    rules::Rules,
     save,
     settings::Settings,
     sky::TimeOfDay,
@@ -532,11 +533,12 @@ fn respawn_on_enter(keys: Res<ButtonInput<KeyCode>>, mut commands: Commands) {
 /// Death leaves everything carried lying where it happened, as in Minecraft.
 fn drop_everything(
     creative: Res<Creative>,
+    rules: Res<Rules>,
     mut inventory: ResMut<Inventory>,
     player: Single<&Transform, With<Player>>,
     mut drops: MessageWriter<Drop>,
 ) {
-    if creative.0 {
+    if creative.0 || rules.keep_inventory {
         return;
     }
     let at = player.translation + Vec3::Y;

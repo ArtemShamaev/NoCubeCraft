@@ -8,6 +8,7 @@ use crate::{
     Creative, Mode,
     body::{Body, MoveBodies},
     player::Player,
+    rules::Rules,
     terrain::{CELL, Material, Terrain},
 };
 
@@ -83,16 +84,22 @@ pub struct Vitals {
     pub hurt: f32,
     #[serde(skip)]
     clock: f32,
+    /// The `god` cheat: no damage and no hunger, for this session.
+    #[serde(skip)]
+    pub god: bool,
 }
 
 impl Default for Vitals {
     fn default() -> Self {
-        Self { health: MAX_HEALTH, hunger: MAX_HUNGER, hurt: 0.0, clock: 0.0 }
+        Self { health: MAX_HEALTH, hunger: MAX_HUNGER, hurt: 0.0, clock: 0.0, god: false }
     }
 }
 
 impl Vitals {
     pub fn damage(&mut self, amount: f32) {
+        if self.god {
+            return;
+        }
         self.health = (self.health - amount).max(0.0);
         self.hurt = 0.4;
     }
@@ -109,16 +116,25 @@ impl Vitals {
 }
 
 /// `_alive` keeps hunger from ticking while the player waits to (re)spawn.
-fn metabolism(time: Res<Time>, creative: Res<Creative>, mut vitals: ResMut<Vitals>, body: Single<&Body, With<Player>>) {
+fn metabolism(
+    time: Res<Time>,
+    creative: Res<Creative>,
+    rules: Res<Rules>,
+    mut vitals: ResMut<Vitals>,
+    body: Single<&Body, With<Player>>,
+) {
     let dt = time.delta_secs();
     vitals.hurt = (vitals.hurt - dt).max(0.0);
-    if vitals.health <= 0.0 || creative.0 {
+    if vitals.god {
+        vitals.hunger = MAX_HUNGER;
+    }
+    if vitals.health <= 0.0 || creative.0 || vitals.god {
         return;
     }
     let exertion = if body.sprint || body.ground_normal.is_none() { EXERTION } else { 1.0 };
     vitals.hunger = (vitals.hunger - dt * exertion / HUNGER_SECS).max(0.0);
     let starving = vitals.hunger <= 0.0;
-    let healing = vitals.hunger >= WELL_FED && vitals.health < MAX_HEALTH;
+    let healing = (vitals.hunger >= WELL_FED || rules.peaceful) && vitals.health < MAX_HEALTH;
     // The clock only runs towards the next point while there is one to come.
     vitals.clock = if starving || healing { vitals.clock + dt } else { 0.0 };
     if starving && vitals.clock >= STARVE_SECS {

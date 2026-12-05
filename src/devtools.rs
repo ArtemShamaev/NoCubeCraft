@@ -12,6 +12,7 @@
 //! `NOCUBECRAFT_GLIDE=1` puts elytra and a booster on the player and sets them gliding along the
 //! view (with `NOCUBECRAFT_BOOST=1` the booster burns too), and `NOCUBECRAFT_AVATAR="glide boost"`
 //! shows another player ahead, wearing elytra (`glide` spreads them, `boost` lights the flame).
+//! `NOCUBECRAFT_COMMANDS="fill ~ ~ ~ ~3 ~3 ~3 stone; tp ~ ~10 ~"` runs console commands.
 
 use bevy::{
     camera::RenderTarget,
@@ -50,9 +51,9 @@ impl Plugin for DevtoolsPlugin {
         let canvas = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         app.insert_resource(Canvas(canvas))
             .add_observer(|add: On<Add<Camera>>, mut commands: Commands, canvas: Res<Canvas>| {
-            commands.entity(add.entity).insert(RenderTarget::Image(canvas.0.clone().into()));
-        })
-        .add_systems(OnEnter(MenuPage::Main), open)
+                commands.entity(add.entity).insert(RenderTarget::Image(canvas.0.clone().into()));
+            })
+            .add_systems(OnEnter(MenuPage::Main), open)
             .add_systems(Update, (place, shoot).chain().run_if(in_state(AppState::Game)));
     }
 }
@@ -138,6 +139,9 @@ fn place(
         lights.write(Light(portal));
         transform.translation = portal.center() - Vec3::Y * 0.8;
         body.flying = false;
+    }
+    for line in var("NOCUBECRAFT_COMMANDS").unwrap_or_default().split(';').filter(|l| !l.trim().is_empty()) {
+        commands.run_system_cached_with(crate::console::run, line.to_string());
     }
 }
 

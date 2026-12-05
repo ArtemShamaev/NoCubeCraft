@@ -326,12 +326,12 @@ fn travel(
     );
 }
 
-fn nether_site(terrain: &Terrain, near: Vec2) -> Vec3 {
+pub fn nether_site(terrain: &Terrain, near: Vec2) -> Vec3 {
     terrain.nether_landing(near).unwrap_or(Vec3::new(near.x, LAVA_Y + 8.0, near.y))
 }
 
 /// Dry ground near a point, as the world was generated.
-fn overworld_site(terrain: &Terrain, near: Vec2) -> Vec3 {
+pub fn overworld_site(terrain: &Terrain, near: Vec2) -> Vec3 {
     let mut p = IVec2::ZERO;
     let mut step = IVec2::X;
     for i in 0..400 {

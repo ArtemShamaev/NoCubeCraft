@@ -152,6 +152,18 @@ pub enum PropKind {
     EndCrystal,
 }
 
+/// `DiamondPickaxe` becomes `diamond_pickaxe`.
+pub fn snake_case(camel: &str) -> String {
+    let mut id = String::new();
+    for (i, c) in camel.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            id.push('_');
+        }
+        id.push(c.to_ascii_lowercase());
+    }
+    id
+}
+
 impl Item {
     pub fn name(self) -> &'static str {
         match self {
@@ -519,15 +531,7 @@ impl Item {
 
     /// Name used by console commands.
     pub fn id(self) -> String {
-        let debug = format!("{self:?}");
-        let mut id = String::new();
-        for (i, c) in debug.chars().enumerate() {
-            if c.is_uppercase() && i > 0 {
-                id.push('_');
-            }
-            id.push(c.to_ascii_lowercase());
-        }
-        id
+        snake_case(&format!("{self:?}"))
     }
 
     /// Hunger restored and health healed.

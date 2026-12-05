@@ -14,6 +14,7 @@ use crate::{
     flight,
     hud::Toast,
     items::Inventory,
+    rules::Rules,
     save::LoadWorld,
     settings::Settings,
     survival::{SPRINT_HUNGER, Vitals},
@@ -186,13 +187,15 @@ fn steer(
     keys: Res<ButtonInput<KeyCode>>,
     mode: Res<State<Mode>>,
     creative: Res<Creative>,
+    rules: Res<Rules>,
     (vitals, inventory): (Option<Res<Vitals>>, Res<Inventory>),
     player: Single<(&mut Body, &Transform, &Player)>,
     mut last_jump: Local<f32>,
     (mut last_forward, mut sprinting): (Local<f32>, Local<bool>),
 ) {
     let (mut body, transform, player) = player.into_inner();
-    if !creative.0 {
+    let may_fly = creative.0 || rules.fly;
+    if !may_fly {
         body.flying = false;
     }
     if *mode != Mode::Playing {
@@ -206,7 +209,7 @@ fn steer(
     if keys.just_pressed(KeyCode::Space) && falling && !body.gliding && flight::can_glide(&inventory) {
         body.gliding = true;
         *last_jump = 0.0;
-    } else if creative.0 && keys.just_pressed(KeyCode::Space) && !body.gliding {
+    } else if may_fly && keys.just_pressed(KeyCode::Space) && !body.gliding {
         let now = time.elapsed_secs();
         if now - *last_jump < DOUBLE_TAP_SECS {
             body.flying = !body.flying;

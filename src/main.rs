@@ -16,9 +16,9 @@ mod devtools;
 mod dragon;
 mod drops;
 mod effects;
+mod embedded;
 mod end;
 mod ender;
-mod embedded;
 mod explosions;
 mod falling;
 mod flight;
@@ -37,6 +37,7 @@ mod net;
 mod player;
 mod portals;
 mod props;
+mod rules;
 mod save;
 mod sculk;
 mod settings;
@@ -112,6 +113,7 @@ fn main() {
         .add_sub_state::<MenuPage>()
         .add_sub_state::<Mode>()
         .init_resource::<Creative>()
+        .init_resource::<rules::Rules>()
         // Networking first: the others register what they send over it.
         .add_plugins(net::NetPlugin)
         .add_plugins((

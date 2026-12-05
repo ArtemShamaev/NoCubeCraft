@@ -24,6 +24,7 @@ use crate::{
     net::{self, AvatarOf, Notice},
     player::{self, Player},
     props::{Prop, TORCH_SAFE_RADIUS},
+    rules::Rules,
     sky::TimeOfDay,
     sound::{PlaySound, Sfx},
     survival::{Hurt, Vitals},
@@ -228,6 +229,8 @@ fn take_orders(
 }
 
 impl MobKind {
+    /// For the debug environment hooks; the console matches names itself.
+    #[cfg(debug_assertions)]
     pub fn named(name: &str) -> Option<MobKind> {
         MobKind::ALL.into_iter().find(|k| format!("{k:?}").eq_ignore_ascii_case(name))
     }
@@ -663,11 +666,7 @@ impl MobModels {
     }
 }
 
-fn setup(
-    mut commands: Commands,
-    server: Res<AssetServer>,
-    mut graphs: ResMut<Assets<AnimationGraph>>,
-) {
+fn setup(mut commands: Commands, server: Res<AssetServer>, mut graphs: ResMut<Assets<AnimationGraph>>) {
     let mut load = |kind: MobKind| {
         let Species { model: path, clips, scale, .. } = *kind.species();
         let (graph, nodes) =
@@ -717,12 +716,7 @@ pub fn spawn(commands: &mut Commands, kind: MobKind, at: Vec3, yaw: f32) {
 }
 
 /// Model and collider for a creature, on the host and on every guest.
-fn dress_mob(
-    add: On<Add<Mob>>,
-    mut commands: Commands,
-    mobs: Query<&Mob>,
-    models: Res<MobModels>,
-) {
+fn dress_mob(add: On<Add<Mob>>, mut commands: Commands, mobs: Query<&Mob>, models: Res<MobModels>) {
     let Ok(mob) = mobs.get(add.entity) else { return };
     let kind = mob.kind;
     let species = kind.species();
@@ -786,9 +780,13 @@ fn spawn_mobs(
     guests: Query<&Transform, With<AvatarOf>>,
     mobs: Query<&Mob>,
     props: Query<(&Prop, &Transform)>,
+    rules: Res<Rules>,
     mut animal_timer: Local<f32>,
     mut monster_timer: Local<f32>,
 ) {
+    if !rules.mob_spawning {
+        return;
+    }
     let dt = time.delta_secs();
     let seed = (time.elapsed_secs() * 1000.0) as u32;
     // Creatures come to life around one of the players, a different one each time.
@@ -803,13 +801,19 @@ fn spawn_mobs(
         return;
     }
     let night = time_of_day.is_night() || nether || end || cave;
+    // Peaceful: only the daytime animals come.
+    if rules.peaceful && night {
+        return;
+    }
     let (timer, period, max) = if night {
         (&mut *monster_timer, MONSTER_SPAWN_SECS, MAX_MONSTERS)
     } else {
         (&mut *animal_timer, ANIMAL_SPAWN_SECS, MAX_ANIMALS)
     };
     *timer += dt;
-    if *timer < period || mobs.iter().filter(|m| !m.tame && m.kind.monster() == night && m.kind != MobKind::Warden).count() >= max {
+    if *timer < period
+        || mobs.iter().filter(|m| !m.tame && m.kind.monster() == night && m.kind != MobKind::Warden).count() >= max
+    {
         return;
     }
     *timer = 0.0;
@@ -930,8 +934,11 @@ fn think(
     }
     let townsfolk: Vec<(Vec3, Prey)> = villagers.iter().map(|(e, t, _)| (t.translation, Prey::Villager(e))).collect();
     let everyone: Vec<Vec3> = guests.iter().map(|(t, _)| t.translation).chain([target]).collect();
-    let enemies: Vec<(Entity, Vec3)> =
-        mobs.iter().filter(|(_, m, ..)| m.alive() && m.hostile() && m.kind != MobKind::Warden).map(|(e, _, _, t)| (e, t.translation)).collect();
+    let enemies: Vec<(Entity, Vec3)> = mobs
+        .iter()
+        .filter(|(_, m, ..)| m.alive() && m.hostile() && m.kind != MobKind::Warden)
+        .map(|(e, _, _, t)| (e, t.translation))
+        .collect();
     let angry: Vec<Vec3> = mobs
         .iter()
         .filter(|(_, m, ..)| m.kind == MobKind::Pigman && m.angry > 0.0)

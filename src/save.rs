@@ -18,6 +18,7 @@ use crate::{
     player::{Player, PlayerStart, Spawning},
     portals::{self, Portal},
     props::{self, Crop, Prop},
+    rules::Rules,
     sky::{START_TIME, TimeOfDay},
     survival::Vitals,
     terrain::{EditsSnapshot, NETHER_BOTTOM, Terrain},
@@ -73,6 +74,8 @@ struct State {
     /// The dragon, dead or alive, and what has been put into the End.
     #[serde(default)]
     end: EndProgress,
+    #[serde(default)]
+    rules: Rules,
 }
 
 /// The Shards are gone; anyone left where they used to float comes back to the ground.
@@ -115,6 +118,7 @@ fn enter_as_guest(commands: &mut Commands, welcome: &Welcome) -> Terrain {
     }
     commands.insert_resource(Creative(welcome.creative));
     commands.insert_resource(TimeOfDay(welcome.time));
+    commands.insert_resource(Rules::default());
     match welcome.player.clone() {
         Some(p) => {
             let spawn = out_of_the_shards(p.spawn, welcome.spawn);
@@ -195,6 +199,7 @@ fn load(
             commands.insert_resource(TimeOfDay(state.time_of_day));
             commands.insert_resource(SavedDogs(state.dogs));
             commands.insert_resource(state.goals);
+            commands.insert_resource(state.rules);
             drops::restore(&state.drops, &mut drop_writer);
             commands.insert_resource(state.guests);
             commands.insert_resource(state.founded_villages);
@@ -222,6 +227,7 @@ fn load(
             commands.insert_resource(TimeOfDay(START_TIME));
             commands.insert_resource(Goals::default());
             commands.insert_resource(Guests::default());
+            commands.insert_resource(Rules::default());
         }
     }
     commands.insert_resource(terrain);
@@ -282,6 +288,7 @@ pub struct SaveParams<'w, 's> {
     vitals: Option<Res<'w, Vitals>>,
     time_of_day: Option<Res<'w, TimeOfDay>>,
     goals: Option<Res<'w, Goals>>,
+    rules: Option<Res<'w, Rules>>,
     mobs: Query<'w, 's, (&'static Mob, &'static Transform)>,
     drops: Query<'w, 's, (&'static Dropped, &'static Transform)>,
     villagers: Query<'w, 's, (&'static Villager, &'static Trader, &'static Transform)>,
@@ -339,6 +346,7 @@ impl SaveParams<'_, '_> {
             founded_villages: (**self.founded.as_ref()?).clone(),
             portals: self.portals.iter().copied().collect(),
             end: (**self.end.as_ref()?).clone(),
+            rules: (**self.rules.as_ref()?).clone(),
         };
         Some(Snapshot { state, edits: self.terrain.as_ref()?.edits_snapshot() })
     }
@@ -384,6 +392,7 @@ fn close(mut commands: Commands) {
     commands.remove_resource::<Goals>();
     commands.remove_resource::<SavedDogs>();
     commands.remove_resource::<Guests>();
+    commands.insert_resource(Rules::default());
 }
 
 #[cfg(test)]
@@ -420,6 +429,7 @@ mod tests {
             founded_villages: Founded::default(),
             portals: Vec::new(),
             end: EndProgress { slain: true, dragon_health: Some(12.0), ..default() },
+            rules: Rules { peaceful: true, daylight_frozen: true, ..default() },
         };
         let text = ron::to_string(&state).unwrap();
         let back: State = ron::from_str(&text).unwrap();
@@ -430,6 +440,7 @@ mod tests {
         assert!(back.dogs[0].sitting);
         assert_eq!(back.goals.stage, 4);
         assert!(back.end.slain && back.end.dragon_health == Some(12.0));
+        assert!(back.rules.peaceful && back.rules.daylight_frozen && back.rules.mob_spawning);
     }
 
     #[test]
@@ -446,5 +457,7 @@ mod tests {
         assert_eq!(state.inventory.count(Item::Emerald), 5);
         assert_eq!(state.inventory.count(Item::Obsidian), 1);
         assert_eq!(out_of_the_shards(state.position, state.spawn), state.spawn);
+        // Rules arrived later: an old save plays with the defaults.
+        assert!(state.rules.mob_spawning && !state.rules.keep_inventory);
     }
 }

@@ -12,6 +12,7 @@ use bevy::{
 
 use crate::{
     AppState,
+    rules::Rules,
     settings::Settings,
     terrain::{NETHER_VIEW, NetherBiome, Terrain, ViewDistance, is_end, is_nether},
 };
@@ -173,8 +174,11 @@ fn advance(
     mut sky_materials: ResMut<Assets<SkyMaterial>>,
     real: Res<Time<Real>>,
     mut haze: Local<Option<(Srgba, Srgba)>>,
+    rules: Res<Rules>,
 ) {
-    time_of_day.0 = (time_of_day.0 + time.delta_secs() / DAY_LENGTH_SECS).fract();
+    if !rules.daylight_frozen {
+        time_of_day.0 = (time_of_day.0 + time.delta_secs() / DAY_LENGTH_SECS).fract();
+    }
     let angle = time_of_day.0 * TAU;
     // Tilted orbit so the sun never passes exactly overhead and shadows keep some direction.
     let sun_dir = Vec3::new(angle.cos(), angle.sin(), 0.35).normalize();

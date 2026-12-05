@@ -847,31 +847,6 @@ mod tests {
     }
 
     #[test]
-    fn tmp_dump() {
-        for city in cities().iter().take(12) {
-            let origin = city.origin();
-            let d = city.landing() - origin;
-            let yaw = if d.x > 1.0 { 270 } else if d.x < -1.0 { 90 } else if d.z > 1.0 { 180 } else { 0 };
-            let front = origin + d.normalize() * (d.length() - 0.5);
-            let towers = city.pieces.iter().filter(|p| matches!(p.kind, Kind::Tower(Slice { part: Part::Base, .. }))).count();
-            let top = city.pieces.iter().map(|p| p.bounds.hi.y).max().unwrap();
-            let clear = (0..48).map(|k| {
-                let a = k as f32 * std::f32::consts::TAU / 48.0;
-                IVec2::new((a.cos() * 25.0) as i32, (a.sin() * 25.0) as i32)
-            }).find(|c| city.pieces.iter().all(|p| {
-                let b = p.bounds;
-                (c.x < b.lo.x - 9 || c.x > b.hi.x + 9 || c.y < b.lo.z - 9 || c.y > b.hi.z + 9)
-            }));
-            if let Some(c) = clear {
-                let to = (-c.as_vec2()).normalize();
-                let yaw = (-to.x).atan2(-to.y).to_degrees();
-                println!("OPEN {} {} {} {yaw}", city.center.x + c.x as f32, city.base, city.center.y + c.y as f32);
-            }
-            println!("SHOT {} c={} {} {} front={} {} yaw={yaw} ship={} towers={towers} h={top} chests={} shulkers={}", city.id, city.center.x, city.base, city.center.y, front.x, front.z, has_ship(city), city.chests.len(), city.shulkers.len());
-        }
-    }
-
-    #[test]
     fn generating_a_city_is_cheap() {
         let end = End::new(1337);
         let start = std::time::Instant::now();

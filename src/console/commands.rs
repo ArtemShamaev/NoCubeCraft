@@ -35,9 +35,9 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("time", "time set day|noon|night|midnight|0..1 · time add <0..1> · time stop|run"),
     (
         "tp",
-        "tp <x> <y> <z> (можно ~ и ~5) · tp spawn|end|nether|overworld|village|ruins|stronghold|fortress|bastion|ancient_city",
+        "tp <x> <y> <z> (можно ~ и ~5) · tp spawn|end|nether|overworld|village|ruins|stronghold|fortress|bastion|ancient_city|end_city",
     ),
-    ("locate", "locate [village|ruins|stronghold|fortress|bastion|ancient_city] — где ближайшее место"),
+    ("locate", "locate [village|ruins|stronghold|fortress|bastion|ancient_city|end_city] — где ближайшее место"),
     ("summon", "summon <моб> [кол-во, до 50]"),
     ("kill", "kill · kill mobs (враги в 128 м) · kill all (все в 128 м) · kill <моб>"),
     ("heal", "heal — полное здоровье"),
@@ -52,9 +52,9 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("fill", "fill <x1> <y1> <z1> <x2> <y2> <z2> <материал|air> — до 32768 м³"),
 ];
 /// What `locate` and `tp` can look for besides coordinates. A new place goes in here too.
-pub const LOCATE: &[&str] = &["village", "ruins", "stronghold", "fortress", "bastion", "ancient_city"];
+pub const LOCATE: &[&str] = &["village", "ruins", "stronghold", "fortress", "bastion", "ancient_city", "end_city"];
 pub const PLACES: &[&str] =
-    &["spawn", "end", "nether", "overworld", "village", "ruins", "stronghold", "fortress", "bastion", "ancient_city"];
+    &["spawn", "end", "nether", "overworld", "village", "ruins", "stronghold", "fortress", "bastion", "ancient_city", "end_city"];
 const ALIASES: &[(&str, &str)] = &[("gm", "gamemode"), ("помощь", "help"), ("найти", "locate")];
 /// Most creatures a single `summon` makes.
 const MAX_SUMMON: u32 = 50;
@@ -211,6 +211,10 @@ fn execute(line: &str, w: &mut World) -> String {
             teleport(w, spawn)
         }
         ["tp", "end" | "край"] => teleport(w, ARRIVAL + Vec3::Y * 0.5),
+        ["tp", "end_city" | "город_края"] => match end_city_landing(w) {
+            Some(at) => teleport(w, at + Vec3::Y * 0.1),
+            None => "Городов Края не нашлось".into(),
+        },
         ["tp", "stronghold" | "твердыня"] => {
             let s = w.terrain.nearest_stronghold(w.player.1.translation.xz());
             teleport(w, s.portal + Vec3::new(0.0, 0.3, 5.0))
@@ -416,6 +420,13 @@ fn execute(line: &str, w: &mut World) -> String {
                 _ => "fill <x1> <y1> <z1> <x2> <y2> <z2> <материал>".into(),
             }
         }
+        ["locate" | "найти", "end_city" | "город_края"] => {
+            let at = w.player.1.translation;
+            match end_city_landing(w) {
+                Some(p) => format!("Город Края: {:.0} {:.0} {:.0}, {:.0} м", p.x, p.y, p.z, p.xz().distance(at.xz())),
+                None => "Городов Края не нашлось".into(),
+            }
+        }
         ["locate" | "найти", "stronghold" | "твердыня"] => {
             let at = w.player.1.translation;
             let p = w.terrain.nearest_stronghold(at.xz()).portal;
@@ -542,6 +553,13 @@ fn stand_clear(terrain: &Terrain, p: Vec3) -> Vec3 {
         }
     }
     p
+}
+
+/// Where to arrive at the End city nearest the player's x and z.
+fn end_city_landing(w: &World) -> Option<Vec3> {
+    let at = w.player.1.translation.xz();
+    let cities = w.terrain.end().cities_near(at, 4000.0);
+    cities.iter().map(|c| c.landing()).min_by(|a, b| a.xz().distance(at).total_cmp(&b.xz().distance(at)))
 }
 
 fn teleport(w: &mut World, to: Vec3) -> String {

@@ -169,12 +169,13 @@ fn behave(
         let seed = (entity.to_bits() as u32).wrapping_mul(2_654_435_761) ^ (time.elapsed_secs() * 10.0) as u32;
         shulker.cooldown -= dt;
         // Hurt: now and then it blinks away, lid shut.
-        if mob.health < shulker.health && rand01(seed) < BLINK_CHANCE {
-            if let Some(to) = blink_spot(&terrain, transform.translation, seed) {
-                transform.translation = to;
-                body.velocity = Vec3::ZERO;
-                mob.since_attack = SHULKER_PEEK_SECS;
-            }
+        if mob.health < shulker.health
+            && rand01(seed) < BLINK_CHANCE
+            && let Some(to) = blink_spot(&terrain, transform.translation, seed)
+        {
+            transform.translation = to;
+            body.velocity = Vec3::ZERO;
+            mob.since_attack = SHULKER_PEEK_SECS;
         }
         shulker.health = mob.health;
 

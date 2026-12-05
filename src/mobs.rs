@@ -1283,7 +1283,7 @@ fn think(
                                 Some(Prey::Guest(client)) => {
                                     hurts.write(ToClients {
                                         targets: SendTargets::Single(client),
-                                        message: Hurt { amount: species.damage, push },
+                                        message: Hurt { amount: species.damage, push, levitate: 0.0 },
                                     });
                                 }
                                 Some(Prey::Villager(villager)) => villager_bites.push((villager, species.damage)),

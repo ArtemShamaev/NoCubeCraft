@@ -97,14 +97,15 @@ impl Default for CraftGrid {
 impl CraftGrid {
     pub fn recipe(&self) -> Option<&'static Recipe> {
         let items: Vec<Option<Item>> = self.slots.iter().map(|s| s.map(|s| s.item)).collect();
-        crafting::find(&items, self.width)
+        let recipe = crafting::find(&items, self.width)?;
+        self.slots.iter().flatten().all(|s| s.count >= crafting::units(s.item)).then_some(recipe)
     }
 
-    /// Uses up one item from every filled cell.
+    /// Uses up one recipe ingredient from every filled cell.
     pub fn consume(&mut self) {
         for slot in &mut self.slots {
             if let Some(stack) = slot {
-                stack.count -= 1;
+                stack.count -= crafting::units(stack.item);
                 if stack.count == 0 {
                     *slot = None;
                 }
@@ -223,7 +224,7 @@ impl Slots<'_, '_> {
             (SlotRef::Inventory(i), _) => self.inventory.as_ref()?.slots[i],
             (SlotRef::Back, _) => self.inventory.as_ref()?.back,
             (SlotRef::Grid(i), _) => self.grid.slots.get(i).copied().flatten(),
-            (SlotRef::Result, _) => self.grid.recipe().map(|r| Stack::new(r.output, r.count)),
+            (SlotRef::Result, _) => self.grid.recipe().map(|r| Stack::new(r.output, r.output_count())),
             (SlotRef::FurnaceInput, OpenContainer::Furnace(e)) => self.furnaces.get(e).ok()?.input,
             (SlotRef::FurnaceFuel, OpenContainer::Furnace(e)) => self.furnaces.get(e).ok()?.fuel,
             (SlotRef::FurnaceOutput, OpenContainer::Furnace(e)) => self.furnaces.get(e).ok()?.output,
@@ -316,12 +317,28 @@ mod tests {
     #[test]
     fn grid_crafts_and_consumes() {
         let mut grid = CraftGrid::default();
-        grid.slots[1] = Some(Stack::new(Item::Planks, 3));
-        grid.slots[3] = Some(Stack::new(Item::Planks, 1));
+        grid.slots[1] = Some(Stack::new(Item::Planks, 128));
+        grid.slots[3] = Some(Stack::new(Item::Planks, 63));
+        assert!(grid.recipe().is_none());
+        grid.slots[3] = Some(Stack::new(Item::Planks, 64));
         assert_eq!(grid.recipe().map(|r| r.output), Some(Item::Stick));
         grid.consume();
-        assert_eq!(grid.slots[1].map(|s| s.count), Some(2));
+        assert_eq!(grid.slots[1].map(|s| s.count), Some(64));
         assert!(grid.slots[3].is_none());
+        assert!(grid.recipe().is_none());
+    }
+
+    #[test]
+    fn logs_convert_in_cubic_metres() {
+        let mut grid = CraftGrid::default();
+        grid.slots[0] = Some(Stack::new(Item::Wood, 500));
+        let recipe = grid.recipe().unwrap();
+        assert_eq!(recipe.output_count(), 256);
+        for _ in 0..7 {
+            assert!(grid.recipe().is_some());
+            grid.consume();
+        }
+        assert_eq!(grid.slots[0].unwrap().count, 52);
         assert!(grid.recipe().is_none());
     }
 }

@@ -1,6 +1,13 @@
 //! Recipes in the spirit of Minecraft: patterns laid out on a 2×2 or 3×3 grid, smelting and fuel.
 
-use crate::items::Item;
+use crate::{items::Item, terrain::CELL};
+
+/// A block item in the inventory is one voxel; recipes use cubic metres.
+pub const CUBIC_METRE: u32 = (1.0 / CELL) as u32 * (1.0 / CELL) as u32 * (1.0 / CELL) as u32;
+
+pub fn units(item: Item) -> u32 {
+    if item.material().is_some() { CUBIC_METRE } else { 1 }
+}
 
 pub enum Pattern {
     /// Rows of symbols; a space is an empty cell. The layout may sit anywhere on the grid,
@@ -109,6 +116,10 @@ pub fn recipes() -> impl Iterator<Item = &'static Recipe> {
 }
 
 impl Recipe {
+    pub fn output_count(&self) -> u32 {
+        self.count * units(self.output)
+    }
+
     /// Edge of the smallest square grid it fits on.
     pub fn size(&self) -> usize {
         match &self.pattern {
@@ -260,6 +271,17 @@ mod tests {
             assert_eq!((found.output, found.count), (recipe.output, recipe.count));
             assert_eq!(recipe.ingredients().len(), recipe.layout(width).iter().flatten().count());
         }
+    }
+
+    #[test]
+    fn block_ingredients_and_outputs_use_voxel_counts() {
+        assert_eq!(CUBIC_METRE, 64);
+        assert_eq!(units(Wood), 64);
+        assert_eq!(units(Stick), 1);
+        let planks = recipes().find(|r| r.output == Planks).unwrap();
+        assert_eq!(planks.output_count(), 256);
+        let gold_block = recipes().find(|r| r.output == GoldBlock).unwrap();
+        assert_eq!(gold_block.output_count(), 64);
     }
 
     #[test]

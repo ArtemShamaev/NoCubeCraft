@@ -462,7 +462,7 @@ fn take_output(slots: &mut SlotsMut, held: &mut Option<Stack>, into_inventory: b
 fn take_result(slots: &mut SlotsMut, held: &mut Option<Stack>, all: bool) -> bool {
     let mut crafted = false;
     while let Some(recipe) = slots.grid.recipe() {
-        let made = Stack::new(recipe.output, recipe.count);
+        let made = Stack::new(recipe.output, recipe.output_count());
         if all {
             let mut after = slots.inventory.clone();
             if after.add_stack(made) > 0 {
@@ -608,7 +608,10 @@ fn available(inventory: &Inventory, grid: &CraftGrid, item: Item) -> u32 {
 
 fn craftable(recipe: &Recipe, inventory: &Inventory, grid: &CraftGrid) -> bool {
     let needed = recipe.ingredients();
-    needed.iter().all(|item| available(inventory, grid, *item) >= needed.iter().filter(|i| *i == item).count() as u32)
+    needed.iter().all(|item| {
+        available(inventory, grid, *item)
+            >= needed.iter().filter(|i| *i == item).count() as u32 * crafting::units(*item)
+    })
 }
 
 /// Rebuilds the recipe book when what can be crafted may have changed.
@@ -635,12 +638,12 @@ fn refresh_recipes(
     order.sort_by_key(|(i, _, ok)| (!ok, *i));
     for (i, recipe, ready) in order {
         let alpha = if ready { 1.0 } else { 0.4 };
-        let count = if recipe.count > 1 { format!(" ×{}", recipe.count) } else { String::new() };
+        let count = if recipe.output_count() > 1 { format!(" ×{}", recipe.output_count()) } else { String::new() };
         let mut needed: Vec<(Item, usize)> = Vec::new();
         for item in recipe.ingredients() {
             match needed.iter_mut().find(|(i, _)| *i == item) {
-                Some((_, n)) => *n += 1,
-                None => needed.push((item, 1)),
+                Some((_, n)) => *n += crafting::units(item) as usize,
+                None => needed.push((item, crafting::units(item) as usize)),
             }
         }
         let inputs = needed.iter().map(|(item, n)| format!("{n} {}", item.name())).collect::<Vec<_>>().join(", ");
@@ -708,7 +711,15 @@ fn fill_grid(
     }
     let layout = recipe.layout(grid.width);
     let per_set = |item: &Item| layout.iter().flatten().filter(|i| *i == item).count() as u32;
-    let sets = layout.iter().flatten().map(|item| inventory.count(*item) / per_set(item)).min().unwrap_or(0);
+    let sets = layout
+        .iter()
+        .flatten()
+        .map(|item| {
+            let per_cell = crafting::units(*item);
+            (inventory.count(*item) / (per_set(item) * per_cell)).min(item.max_stack() / per_cell)
+        })
+        .min()
+        .unwrap_or(0);
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     let sets = if shift { sets.min(64) } else { sets.min(1) };
     if sets == 0 {
@@ -717,9 +728,9 @@ fn fill_grid(
     }
     for (cell, item) in grid.slots.iter_mut().zip(layout) {
         if let Some(item) = item
-            && inventory.remove(item, sets)
+            && inventory.remove(item, sets * crafting::units(item))
         {
-            *cell = Some(Stack::new(item, sets));
+            *cell = Some(Stack::new(item, sets * crafting::units(item)));
         }
     }
     sounds.write(PlaySound { volume: 0.5, ..PlaySound::ui(Sfx::Page) });
